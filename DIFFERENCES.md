@@ -115,18 +115,22 @@ These commands do not touch the store or network.
 
 ## Versions, release, and publication
 
-Across languages, `version` prints plain semantic version; `major`, `minor`, and
-`patch` edit version metadata only with normal reset rules. `release` validates and
+Across languages, `version` appends `git rev-list --count HEAD` to the tracked
+major.minor base. The count includes merged history. The build embeds the result.
+`major` resets minor to zero, and `minor` increments minor. Neither changes Git
+history. There is no patch bump. Build, install, release, and publication require
+complete Git history. Direct builds without it report major.minor.0-unknown.
+`release` validates and
 builds clean, committed standalone Git root then creates local annotated `vVERSION`
 tag. It does not commit, push, change branches, or release from nested scaffold
 folder.
 
 | Language | Metadata and special guard | Explicit publish target |
 |---|---|---|
-| Python | Project version and lock/literate version metadata stay synchronized. | `deploy-pypi`: needs PEP 503-unique package name, `UV_PUBLISH_TOKEN`, and current exact-HEAD annotated tag; rebuilds current wheel/source distribution. |
-| TypeScript | Root `package.json` version; generated `dist/package.json` inherits it. | `deploy-npm`: needs unique package name, `NPM_TOKEN`, and current exact-HEAD annotated tag; temporary restrictive npm config supplies registry credential and publishes staged `dist/` only. |
+| Python | `VERSION` holds major.minor. The manifests keep a development placeholder. A temporary build tree receives the full version. | `deploy-pypi`: needs PEP 503-unique package name, `UV_PUBLISH_TOKEN`, and current exact-HEAD annotated tag; rebuilds current wheel/source distribution. |
+| TypeScript | Private root `package.json` holds major.minor. Staging computes the full version in `dist/package.json` and `dist/version.js`. | `deploy-npm`: needs unique package name, `NPM_TOKEN`, and current exact-HEAD annotated tag; temporary restrictive npm config supplies registry credential and publishes staged `dist/` only. |
 | Go | `VERSION`; v2+ version requires matching `/vN` module path. | `deploy-go`: needs non-placeholder public module, `origin`, credentials, and current tag; pushes tag for module discovery rather than uploading registry artifact. |
-| Clojure | `VERSION` with build-derived library identity. | `deploy-clojars`: needs unique `build.clj` library, Clojars credentials, current tag, JAR, and POM. |
+| Clojure | `resources/VERSION` holds major.minor. The JAR and POM embed the full version and library identity. | `deploy-clojars`: needs unique `build.clj` library, Clojars credentials, current tag, JAR, and POM. |
 
 Publication targets independently repeat standalone, clean-state, identity,
 credential, and exact-release-tag guards. `release`, `ci`, checks, and tests never
