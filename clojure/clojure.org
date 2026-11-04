@@ -8,7 +8,7 @@
 This Org file is canonical source for generated Clojure scaffold workflow,
 configuration, app code, native build tasks, and documentation. Edit its blocks,
 then run Org Babel tangle and require byte-for-byte parity before committing.
-=VERSION= deliberately has no source block: version bump targets modify it, and
+=resources/VERSION= deliberately has no source block: version bump targets modify it, and
 tangling must not revert that metadata.
 
 ** Setup and reproducibility
@@ -169,6 +169,7 @@ test-coverage: ## Write Clofidence coverage for unit and property tests to cover
 
 .PHONY: build
 build: check test ## Validate gates, then create library JAR without local Maven installation
+	@$(CLOJURE) -T:build build-version >/dev/null
 	@$(CLOJURE) -T:build jar
 
 .PHONY: ci
@@ -247,7 +248,7 @@ deploy-clojars: ## Publish current JAR only from exact clean standalone annotate
 	lib=$$($(CLOJURE) -T:build library-name); \
 	if [ -z "$$lib" ] || [ "$${lib##*/}" = "$(PLACEHOLDER_LIB)" ]; then echo "Set a unique build.clj library identity before publishing."; exit 2; fi; \
 	if [ -z "$${CLOJARS_USERNAME:-}" ] || [ -z "$${CLOJARS_PASSWORD:-}" ]; then echo "CLOJARS_USERNAME and CLOJARS_PASSWORD are required."; exit 2; fi; \
-	version=$$($(CLOJURE) -T:build version); tag="v$$version"; \
+	version=$$($(CLOJURE) -T:build build-version) || exit 2; tag="v$$version"; \
 	git rev-parse --verify --quiet "$$tag^{tag}" >/dev/null && [ "$$(git rev-parse "$$tag^{commit}")" = "$$(git rev-parse HEAD)" ] || { echo "Annotated $$tag must identify current HEAD."; exit 2; }
 	@$(MAKE) --no-print-directory build
 	@if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Build changed release state."; exit 2; fi
@@ -267,10 +268,6 @@ major: ## Bump major version metadata only
 minor: ## Bump minor version metadata only
 	@$(CLOJURE) -T:build minor
 
-.PHONY: patch
-patch: ## Bump patch version metadata only
-	@$(CLOJURE) -T:build patch
-
 .PHONY: release
 release: ## Validate then locally annotate clean standalone HEAD with current version
 	@root=$$(git rev-parse --show-toplevel 2>/dev/null) || { echo "Release requires standalone Git repository."; exit 2; }; \
@@ -278,7 +275,7 @@ release: ## Validate then locally annotate clean standalone HEAD with current ve
 	if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Release requires clean committed state."; exit 2; fi
 	@$(MAKE) --no-print-directory build
 	@if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Build changed release state."; exit 2; fi
-	@version=$$($(CLOJURE) -T:build version); tag="v$$version"; \
+	@version=$$($(CLOJURE) -T:build build-version) || exit 2; tag="v$$version"; \
 	if git rev-parse --verify --quiet "refs/tags/$$tag" >/dev/null; then echo "$$tag already exists."; exit 2; fi; \
 	git tag --annotate "$$tag" --message "Release $$tag"
 
@@ -306,7 +303,7 @@ poly: ## Run Polylith only in a workspace containing workspace.edn
 ** deps.edn
 
 #+begin_src clojure :tangle "deps.edn"
-{:paths ["src"]
+{:paths ["src" "resources"]
  :deps {org.clojure/clojure {:mvn/version "1.12.0"}}
  :aliases
  {:test {:extra-paths ["test" "app"]
@@ -371,39 +368,63 @@ poly: ## Run Polylith only in a workspace containing workspace.edn
 #+begin_src clojure :tangle "build.clj"
 (ns build
   (:refer-clojure :exclude [test])
-  (:require [clojure.string :as str]
+  (:require [clojure.java.io :as io]
+            [clojure.java.shell :as shell]
+            [clojure.string :as str]
             [clojure.tools.build.api :as b]))
 
 (def lib 'unravel.metaprogramming/clojure-scaffold)
 (def class-dir "target/classes")
 (def basis (delay (b/create-basis {:project "deps.edn"})))
 
-(defn- read-version
+(defn- read-base
   []
-  (let [value (str/trim (slurp "VERSION"))]
-    (when-not (re-matches #"\d+\.\d+\.\d+" value)
-      (throw (ex-info "VERSION must contain plain semantic version"
-                      {:value value})))
+  (let [value (str/trim (slurp "resources/VERSION"))]
+    (when-not (re-matches #"(0|[1-9]\d*)\.(0|[1-9]\d*)" value)
+      (throw (ex-info "VERSION must contain major.minor only" {:value value})))
     value))
+
+(defn- read-version
+  ([] (read-version false))
+  ([required?]
+   (let [base (read-base)
+         count (try
+                 (let [shallow
+                         (shell/sh "git" "rev-parse" "--is-shallow-repository")
+                       result (shell/sh "git" "rev-list" "--count" "HEAD")]
+                   (when (and (zero? (:exit shallow))
+                              (= "false" (str/trim (:out shallow)))
+                              (zero? (:exit result))
+                              (re-matches #"[1-9]\d*" (str/trim (:out result))))
+                     (str/trim (:out result))))
+                 (catch java.io.IOException _ nil))]
+     (if count
+       (str base "." count)
+       (let
+         [message
+            "Version patch unknown: full Git history and a committed HEAD are required."]
+         (if required?
+           (throw (ex-info message {}))
+           (do (binding [*out* *err*] (println message))
+               (str base ".0-unknown"))))))))
 
 (defn version [_] (println (read-version)))
 
+(defn build-version [_] (println (read-version true)))
+
 (defn- bump-version!
   [component]
-  (let [[major minor patch] (mapv bigint (str/split (read-version) #"\."))
+  (let [[major minor] (mapv bigint (str/split (read-base) #"\."))
         bumped (case component
-                 :major [(inc major) 0 0]
-                 :minor [major (inc minor) 0]
-                 :patch [major minor (inc patch)])
+                 :major [(inc major) 0]
+                 :minor [major (inc minor)])
         value (str/join "." bumped)]
-    (spit "VERSION" (str value "\n"))
+    (spit "resources/VERSION" (str value "\n"))
     (println value)))
 
 (defn major [_] (bump-version! :major))
 
 (defn minor [_] (bump-version! :minor))
-
-(defn patch [_] (bump-version! :patch))
 
 (defn jar-file [] (format "target/%s-%s.jar" (name lib) (read-version)))
 
@@ -440,7 +461,10 @@ poly: ## Run Polylith only in a workspace containing workspace.edn
 (defn jar
   [_]
   (clean nil)
-  (b/copy-dir {:src-dirs ["src"], :target-dir class-dir})
+  (b/copy-dir {:src-dirs ["src" "app" "resources"], :target-dir class-dir})
+  (let [resource (io/file class-dir "metaprogramming/version.txt")]
+    (io/make-parents resource)
+    (spit resource (str (read-version) "\n")))
   (b/write-pom {:class-dir class-dir,
                 :lib lib,
                 :version (read-version),
@@ -465,6 +489,7 @@ poly: ## Run Polylith only in a workspace containing workspace.edn
 
 #+begin_src clojure :tangle "app/metaprogramming/server.clj"
 (ns metaprogramming.server
+  (:require [metaprogramming.core :as core])
   (:import [com.sun.net.httpserver HttpExchange HttpHandler HttpServer]
            [java.net InetSocketAddress]
            [java.nio.charset StandardCharsets]))
@@ -497,10 +522,14 @@ poly: ## Run Polylith only in a workspace containing workspace.edn
     server))
 
 (defn -main
-  []
-  (let [port (Integer/parseInt (or (System/getenv "PORT") "8080"))]
-    (start! port)
-    (println (str "Clojure scaffold listening on 0.0.0.0:" port)))) ; [tag:health-route]
+  [& args]
+  (cond (= ["--version"] args) (println (core/version))
+        (= ["--help"] args) (println "Usage: clojure -M:run [--version|--help]")
+        (seq args) (throw (ex-info "Unknown arguments; use --help"
+                                   {:args args}))
+        :else (let [port (Integer/parseInt (or (System/getenv "PORT") "8080"))]
+                (start! port)
+                (println (str "Clojure scaffold listening on 0.0.0.0:" port))))) ; [tag:health-route]
 #+end_src
 ** scripts/migratus_run.clj
 
@@ -644,6 +673,7 @@ COPY deps.edn ./
 RUN clojure -Srepro -P -M:run
 
 COPY src ./src
+COPY resources ./resources
 COPY app ./app
 EXPOSE 8080
 CMD ["clojure", "-Srepro", "-M:run"]
@@ -804,11 +834,15 @@ It requires network access and `CLJ_WATSON_NVD_API_KEY`; optional OSS Index anal
 unless a project chooses to configure credentials. `make ci` includes this
 networked audit after offline checks and default tests.
 
-`make version` prints plain semantic version from `VERSION`. `make major`,
-`make minor`, and `make patch` change only that metadata with normal semver reset
-rules; they never commit, tag, or push. These targets call the matching native
-`build.clj` tasks (`clojure -Srepro -T:build version`, `major`, `minor`, or `patch`),
-sharing version validation with JAR/POM generation. `make release` validates and creates only
+`resources/VERSION` stores only major.minor. `make version` appends the number
+of commits reachable from Git HEAD, including merged history. The JAR contains
+the full version in its POM and `metaprogramming/version.txt`. The public
+`metaprogramming.core/version` function reads that embedded value.
+`clojure -Srepro -M:run --version` prints the version without starting the server.
+A direct source run prints major.minor.0-unknown. Build requires complete Git
+history, not a shallow clone or archive.
+`make major` and `make minor` change only `resources/VERSION`. There is no patch bump.
+Make invokes native `build.clj` tasks. They never commit, tag, push, or change branches. `make release` validates and creates only
 a local annotated `vVERSION` tag when this copied directory is clean standalone
 Git root. It rejects nested scaffold copies, preventing tags in a containing
 repository. `make deploy-clojars` additionally requires a unique library
@@ -824,7 +858,7 @@ and launches that enriched REPL; no global user aliases are assumed.
 `clojure.org` is source of generated workflow, config, and source files. After
 editing its blocks, run Org Babel tangle and require byte-for-byte parity before
 committing. `upgrade-deps` updates its `deps.edn` block before the next tangle.
-`VERSION` is intentionally outside Org so version bumps survive tangling.
+`resources/VERSION` is intentionally outside Org so version bumps survive tangling.
 #+end_src
 ** AGENTS.md
 

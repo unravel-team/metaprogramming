@@ -98,6 +98,7 @@ test-coverage: ## Write V8 terminal, LCOV, and HTML coverage for default suites
 
 .PHONY: build
 build: check test ## Validate gates, then build Next app and separate library artifacts
+	@node $(VERSION_SCRIPT) build-version >/dev/null
 	@$(PNPM) run build
 
 .PHONY: ci
@@ -175,7 +176,7 @@ deploy-npm: ## Publish only clean standalone current-version release artifacts
 	package_name=$$(node -p 'require("./package.json").name'); \
 	if [ "$$package_name" = "$(PLACEHOLDER_PACKAGE)" ]; then echo "Set a unique package name before publishing."; exit 2; fi; \
 	if [ -z "$${NPM_TOKEN:-}" ]; then echo "NPM_TOKEN is required."; exit 2; fi; \
-	version=$$(node $(VERSION_SCRIPT) version); tag="v$$version"; \
+	version=$$(node $(VERSION_SCRIPT) build-version) || exit 2; tag="v$$version"; \
 	git rev-parse --verify --quiet "$$tag^{tag}" >/dev/null && [ "$$(git rev-parse "$$tag^{commit}")" = "$$(git rev-parse HEAD)" ] || { echo "Annotated $$tag must identify current HEAD."; exit 2; }
 	@$(MAKE) --no-print-directory build
 	@if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Build changed release state."; exit 2; fi
@@ -195,10 +196,6 @@ major: ## Bump major version metadata only
 minor: ## Bump minor version metadata only
 	@node $(VERSION_SCRIPT) minor
 
-.PHONY: patch
-patch: ## Bump patch version metadata only
-	@node $(VERSION_SCRIPT) patch
-
 .PHONY: release
 release: ## Validate then tag clean standalone HEAD with local annotated version
 	@root=$$(git rev-parse --show-toplevel 2>/dev/null) || { echo "Release requires standalone Git repository."; exit 2; }; \
@@ -206,7 +203,7 @@ release: ## Validate then tag clean standalone HEAD with local annotated version
 	if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Release requires clean committed state."; exit 2; fi
 	@$(MAKE) --no-print-directory build
 	@if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Build changed release state."; exit 2; fi
-	@version=$$(node $(VERSION_SCRIPT) version); tag="v$$version"; \
+	@version=$$(node $(VERSION_SCRIPT) build-version) || exit 2; tag="v$$version"; \
 	if git rev-parse --verify --quiet "refs/tags/$$tag" >/dev/null; then echo "$$tag already exists."; exit 2; fi; \
 	git tag --annotate "$$tag" --message "Release $$tag"
 

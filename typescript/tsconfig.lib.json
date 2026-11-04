@@ -9,6 +9,6 @@
     "incremental": false,
     "sourceMap": true
   },
-  "include": ["src/index.ts"],
+  "include": ["src/index.ts", "src/cli.ts"],
   "exclude": ["node_modules", "dist"]
 }

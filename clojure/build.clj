@@ -1,38 +1,62 @@
 (ns build
   (:refer-clojure :exclude [test])
-  (:require [clojure.string :as str]
+  (:require [clojure.java.io :as io]
+            [clojure.java.shell :as shell]
+            [clojure.string :as str]
             [clojure.tools.build.api :as b]))
 
 (def lib 'unravel.metaprogramming/clojure-scaffold)
 (def class-dir "target/classes")
 (def basis (delay (b/create-basis {:project "deps.edn"})))
 
-(defn- read-version
+(defn- read-base
   []
-  (let [value (str/trim (slurp "VERSION"))]
-    (when-not (re-matches #"\d+\.\d+\.\d+" value)
-      (throw (ex-info "VERSION must contain plain semantic version"
-                      {:value value})))
+  (let [value (str/trim (slurp "resources/VERSION"))]
+    (when-not (re-matches #"(0|[1-9]\d*)\.(0|[1-9]\d*)" value)
+      (throw (ex-info "VERSION must contain major.minor only" {:value value})))
     value))
+
+(defn- read-version
+  ([] (read-version false))
+  ([required?]
+   (let [base (read-base)
+         count (try
+                 (let [shallow
+                         (shell/sh "git" "rev-parse" "--is-shallow-repository")
+                       result (shell/sh "git" "rev-list" "--count" "HEAD")]
+                   (when (and (zero? (:exit shallow))
+                              (= "false" (str/trim (:out shallow)))
+                              (zero? (:exit result))
+                              (re-matches #"[1-9]\d*" (str/trim (:out result))))
+                     (str/trim (:out result))))
+                 (catch java.io.IOException _ nil))]
+     (if count
+       (str base "." count)
+       (let
+         [message
+            "Version patch unknown: full Git history and a committed HEAD are required."]
+         (if required?
+           (throw (ex-info message {}))
+           (do (binding [*out* *err*] (println message))
+               (str base ".0-unknown"))))))))
 
 (defn version [_] (println (read-version)))
 
+(defn build-version [_] (println (read-version true)))
+
 (defn- bump-version!
   [component]
-  (let [[major minor patch] (mapv bigint (str/split (read-version) #"\."))
+  (let [[major minor] (mapv bigint (str/split (read-base) #"\."))
         bumped (case component
-                 :major [(inc major) 0 0]
-                 :minor [major (inc minor) 0]
-                 :patch [major minor (inc patch)])
+                 :major [(inc major) 0]
+                 :minor [major (inc minor)])
         value (str/join "." bumped)]
-    (spit "VERSION" (str value "\n"))
+    (spit "resources/VERSION" (str value "\n"))
     (println value)))
 
 (defn major [_] (bump-version! :major))
 
 (defn minor [_] (bump-version! :minor))
-
-(defn patch [_] (bump-version! :patch))
 
 (defn jar-file [] (format "target/%s-%s.jar" (name lib) (read-version)))
 
@@ -69,7 +93,10 @@
 (defn jar
   [_]
   (clean nil)
-  (b/copy-dir {:src-dirs ["src"], :target-dir class-dir})
+  (b/copy-dir {:src-dirs ["src" "app" "resources"], :target-dir class-dir})
+  (let [resource (io/file class-dir "metaprogramming/version.txt")]
+    (io/make-parents resource)
+    (spit resource (str (read-version) "\n")))
   (b/write-pom {:class-dir class-dir,
                 :lib lib,
                 :version (read-version),

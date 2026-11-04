@@ -115,7 +115,8 @@ test-coverage: ## Write atomic profile, function summary, and HTML for all but i
 .PHONY: build
 build: check test ## Validate gates, then build runnable Fly application artifact
 	@mkdir -p bin
-	@go build -mod=readonly -o bin/golang ./cmd/golang
+	@version=$$($(VERSION_SCRIPT) build-version) || exit 2; \
+	go build -mod=readonly -ldflags="-X example.com/golang-scaffold.Version=$$version" -o bin/golang ./cmd/golang
 
 .PHONY: install
 install: build ## Build with gates, then install golang into BINDIR (default ~/.local/bin); no sudo
@@ -200,7 +201,8 @@ deploy: ## Deploy to Fly only after fly.toml app identity is customized
 	@app_name=$$(awk -F '"' '/^app = / { print $$2; exit }' fly.toml); \
 	if [ -z "$$app_name" ] || [ "$$app_name" = "$(PLACEHOLDER_APP)" ]; then echo "Set a unique app name in fly.toml before deploy."; exit 2; fi
 	@$(MAKE) --no-print-directory build
-	@fly deploy --config fly.toml
+	@version=$$($(VERSION_SCRIPT) build-version) || exit 2; \
+	fly deploy --config fly.toml --build-arg "BUILD_VERSION=$$version"
 
 .PHONY: deploy-go
 deploy-go: ## Push current annotated release tag to origin for Go module discovery
@@ -209,7 +211,7 @@ deploy-go: ## Push current annotated release tag to origin for Go module discove
 	if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Publishing requires clean committed state."; exit 2; fi; \
 	module_path=$$(awk '$$1 == "module" { print $$2; exit }' go.mod); \
 	if [ -z "$$module_path" ] || [ "$$module_path" = "$(PLACEHOLDER_MODULE)" ]; then echo "Set a public module path in go.mod before publishing."; exit 2; fi; \
-	version=$$($(VERSION_SCRIPT) version); $(VERSION_SCRIPT) validate-module "$$version"; tag="v$$version"; \
+	version=$$($(VERSION_SCRIPT) build-version) || exit 2; $(VERSION_SCRIPT) validate-module "$$version"; tag="v$$version"; \
 	git rev-parse --verify --quiet "$$tag^{tag}" >/dev/null && [ "$$(git rev-parse "$$tag^{commit}")" = "$$(git rev-parse HEAD)" ] || { echo "Annotated $$tag must identify current HEAD."; exit 2; }; \
 	git remote get-url origin >/dev/null 2>&1 || { echo "origin remote and push credentials are required."; exit 2; }; \
 	$(MAKE) --no-print-directory build; \
@@ -228,19 +230,15 @@ major: ## Bump major version metadata only, guarding Go module v2+ paths
 minor: ## Bump minor version metadata only
 	@$(VERSION_SCRIPT) minor
 
-.PHONY: patch
-patch: ## Bump patch version metadata only
-	@$(VERSION_SCRIPT) patch
-
 .PHONY: release
 release: ## Validate then locally annotate clean standalone HEAD with current version
 	@root=$$(git rev-parse --show-toplevel 2>/dev/null) || { echo "Release requires standalone Git repository."; exit 2; }; \
 	[ "$$root" = "$$(pwd -P)" ] || { echo "Release must run from standalone project root."; exit 2; }; \
 	if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Release requires clean committed state."; exit 2; fi; \
-	version=$$($(VERSION_SCRIPT) version); $(VERSION_SCRIPT) validate-module "$$version"
+	version=$$($(VERSION_SCRIPT) build-version) || exit 2; $(VERSION_SCRIPT) validate-module "$$version"
 	@$(MAKE) --no-print-directory build
 	@if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Build changed release state."; exit 2; fi
-	@version=$$($(VERSION_SCRIPT) version); tag="v$$version"; \
+	@version=$$($(VERSION_SCRIPT) build-version) || exit 2; tag="v$$version"; \
 	if git rev-parse --verify --quiet "refs/tags/$$tag" >/dev/null; then echo "$$tag already exists."; exit 2; fi; \
 	git tag --annotate "$$tag" --message "Release $$tag"
 

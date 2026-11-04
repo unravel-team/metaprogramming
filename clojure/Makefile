@@ -97,6 +97,7 @@ test-coverage: ## Write Clofidence coverage for unit and property tests to cover
 
 .PHONY: build
 build: check test ## Validate gates, then create library JAR without local Maven installation
+	@$(CLOJURE) -T:build build-version >/dev/null
 	@$(CLOJURE) -T:build jar
 
 .PHONY: ci
@@ -175,7 +176,7 @@ deploy-clojars: ## Publish current JAR only from exact clean standalone annotate
 	lib=$$($(CLOJURE) -T:build library-name); \
 	if [ -z "$$lib" ] || [ "$${lib##*/}" = "$(PLACEHOLDER_LIB)" ]; then echo "Set a unique build.clj library identity before publishing."; exit 2; fi; \
 	if [ -z "$${CLOJARS_USERNAME:-}" ] || [ -z "$${CLOJARS_PASSWORD:-}" ]; then echo "CLOJARS_USERNAME and CLOJARS_PASSWORD are required."; exit 2; fi; \
-	version=$$($(CLOJURE) -T:build version); tag="v$$version"; \
+	version=$$($(CLOJURE) -T:build build-version) || exit 2; tag="v$$version"; \
 	git rev-parse --verify --quiet "$$tag^{tag}" >/dev/null && [ "$$(git rev-parse "$$tag^{commit}")" = "$$(git rev-parse HEAD)" ] || { echo "Annotated $$tag must identify current HEAD."; exit 2; }
 	@$(MAKE) --no-print-directory build
 	@if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Build changed release state."; exit 2; fi
@@ -195,10 +196,6 @@ major: ## Bump major version metadata only
 minor: ## Bump minor version metadata only
 	@$(CLOJURE) -T:build minor
 
-.PHONY: patch
-patch: ## Bump patch version metadata only
-	@$(CLOJURE) -T:build patch
-
 .PHONY: release
 release: ## Validate then locally annotate clean standalone HEAD with current version
 	@root=$$(git rev-parse --show-toplevel 2>/dev/null) || { echo "Release requires standalone Git repository."; exit 2; }; \
@@ -206,7 +203,7 @@ release: ## Validate then locally annotate clean standalone HEAD with current ve
 	if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Release requires clean committed state."; exit 2; fi
 	@$(MAKE) --no-print-directory build
 	@if [ -n "$$(git status --porcelain --untracked-files=all)" ]; then echo "Build changed release state."; exit 2; fi
-	@version=$$($(CLOJURE) -T:build version); tag="v$$version"; \
+	@version=$$($(CLOJURE) -T:build build-version) || exit 2; tag="v$$version"; \
 	if git rev-parse --verify --quiet "refs/tags/$$tag" >/dev/null; then echo "$$tag already exists."; exit 2; fi; \
 	git tag --annotate "$$tag" --message "Release $$tag"
 

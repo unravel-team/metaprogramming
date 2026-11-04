@@ -18,7 +18,7 @@ def git_fixture(folder):
         ["init", "-q"], ["config", "user.name", "Fixture"],
         ["config", "user.email", "fixture@example.invalid"],
         ["add", "."], ["commit", "-qm", "fixture"],
-        ["tag", "-a", "v0.1.0", "-m", "fixture"],
+        ["tag", "-a", "v0.1.1", "-m", "fixture"],
     ):
         result = run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *arguments], folder)
         if result.returncode:
@@ -54,20 +54,6 @@ class ReviewRegressions(unittest.TestCase):
                     self.assertNotIn(":only", text)
                     self.assertIn(":vars", text)
 
-    def test_python_normalized_identity_bump(self):
-        if "python" not in LANGUAGES:
-            self.skipTest("Python only")
-        with scaffold("python") as dest:
-            for name in ("pyproject.toml", "python.org"):
-                path = dest / name
-                path.write_text(path.read_text().replace('name = "python-scaffold"', 'name = "Acme.Widget"'))
-            lock = dest / "uv.lock"
-            lock.write_text(lock.read_text().replace('name = "python-scaffold"', 'name = "acme-widget"'))
-            result = run(["make", "-s", "patch"], dest)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            packages = tomllib.loads(lock.read_text())["package"]
-            self.assertEqual(next(p for p in packages if p["name"] == "acme-widget")["version"], "0.1.1")
-
     def test_python_publish_normalizes_name(self):
         if "python" not in LANGUAGES:
             self.skipTest("Python only")
@@ -76,7 +62,7 @@ class ReviewRegressions(unittest.TestCase):
                 project = dest / "pyproject.toml"
                 project.write_text(project.read_text().replace('name = "python-scaffold"', f'name = "{name}"'))
                 makefile = dest / "Makefile"
-                build = 'build:\n\t@mkdir -p dist; touch dist/acme_widget-0.1.0.tar.gz dist/acme_widget-0.1.0-py3-none-any.whl\n'
+                build = 'build:\n\t@mkdir -p dist; touch dist/acme_widget-0.1.1.tar.gz dist/acme_widget-0.1.1-py3-none-any.whl\n'
                 makefile.write_text(re.sub(r"^build:[^\n]*\n(?:\t[^\n]*\n|\n)*", build, makefile.read_text(), flags=re.M))
                 git_fixture(dest)
                 with tempfile.TemporaryDirectory() as tools:
@@ -90,7 +76,7 @@ class ReviewRegressions(unittest.TestCase):
                         self.assertFalse(calls.exists())
                     else:
                         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                        self.assertEqual(calls.read_text().strip(), "publish dist/acme_widget-0.1.0.tar.gz dist/acme_widget-0.1.0-py3-none-any.whl")
+                        self.assertEqual(calls.read_text().strip(), "publish dist/acme_widget-0.1.1.tar.gz dist/acme_widget-0.1.1-py3-none-any.whl")
 
     def test_python_doctor_reports_every_missing_tool(self):
         if "python" not in LANGUAGES:
@@ -232,7 +218,7 @@ esac''')
         data = json.loads(manifest.read_text())
         source = json.loads((ROOT / "typescript/package.json").read_text())
         self.assertEqual(data["name"], source["name"])
-        self.assertEqual(data["version"], source["version"])
+        self.assertEqual(data["version"], run(["make", "-s", "version"], ROOT / "typescript").stdout.strip())
         self.assertFalse(data.get("dependencies"))
         self.assertFalse(data.get("scripts"))
         self.assertTrue(source["private"], "Root app must not be accidentally published")
