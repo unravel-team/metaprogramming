@@ -3,15 +3,24 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"time"
 
+	scaffold "example.com/golang-scaffold"
 	"example.com/golang-scaffold/internal/mathx"
 )
 
 func main() {
+	showVersion := flag.Bool("version", false, "Print the build version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(scaffold.BuildVersion())
+		return
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", healthHandler)
 

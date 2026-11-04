@@ -4,7 +4,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY --from=uv /uv /uvx /bin/
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md VERSION ./
 COPY src ./src
 RUN uv sync --locked --no-dev
 

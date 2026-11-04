@@ -13,7 +13,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +22,7 @@ TARGETS = {
     "format", "test", "test-unit", "test-property", "test-integration", "test-llm",
     "test-all", "test-coverage", "build", "ci", "dev", "clean", "clean-cache",
     "infra-build", "infra-up", "infra-down", "infra-logs", "infra-down-clean",
-    "migrate", "migrate-create", "deploy", "version", "major", "minor", "patch", "release",
+    "migrate", "migrate-create", "deploy", "version", "major", "minor", "release",
 }
 IGNORE = shutil.ignore_patterns(
     "node_modules", ".venv", ".tools", ".cache", ".hegel", ".cpcache", ".clj-kondo", "__pycache__",
@@ -131,35 +130,36 @@ class ScaffoldContract(unittest.TestCase):
             with self.subTest(language=language), scaffold(language) as dest:
                 initial = run(["make", "-s", "version"], dest)
                 self.assertEqual(initial.returncode, 0, initial.stderr)
-                self.assertRegex(initial.stdout.strip(), r"^\d+\.\d+\.\d+$")
-                major, minor, patch = map(int, initial.stdout.strip().split("."))
-                for target, expected in (("patch", f"{major}.{minor}.{patch + 1}"), ("minor", f"{major}.{minor + 1}.0")):
+                self.assertRegex(initial.stdout.strip(), r"^\d+\.\d+\.0-unknown$")
+                major, minor = map(int, initial.stdout.strip().split(".")[:2])
+                for target, expected in (("minor", f"{major}.{minor + 1}"), ("major", f"{major + 1}.0")):
                     result = run(["make", "-s", target], dest)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     version = run(["make", "-s", "version"], dest)
-                    self.assertEqual(version.stdout.strip(), expected)
+                    self.assertEqual(result.stdout.strip(), expected)
+                    self.assertEqual(version.stdout.strip(), expected + ".0-unknown")
                     if language == "typescript":
                         self.assertEqual(json.loads((dest / "package.json").read_text())["version"], expected)
                 # A nested, uninitialized scaffold must not tag the containing repo.
                 result = run(["make", "-s", "release"], dest)
                 self.assertNotEqual(result.returncode, 0, "Release must reject non-repository copies")
 
-    def test_python_bump_updates_lock_metadata(self):
+    def test_python_bump_preserves_development_lock_metadata(self):
         if "python" not in LANGUAGES:
             self.skipTest("Python lane only")
         with scaffold("python") as dest:
-            result = run(["make", "-s", "patch"], dest)
+            before = {name: (dest / name).read_bytes() for name in ("pyproject.toml", "uv.lock", "python.org")}
+            result = run(["make", "-s", "minor"], dest)
             self.assertEqual(result.returncode, 0, result.stderr)
-            project = tomllib.loads((dest / "pyproject.toml").read_text())["project"]
-            locked = tomllib.loads((dest / "uv.lock").read_text())
-            package = next(p for p in locked["package"] if p["name"] == project["name"])
-            self.assertEqual(package["version"], project["version"], "Bump must keep UV lock consistent")
+            self.assertEqual((dest / "VERSION").read_text(), "0.2\n")
+            for name, data in before.items():
+                self.assertEqual((dest / name).read_bytes(), data)
 
     @unittest.skipUnless(shutil.which("emacs"), "Emacs required")
     def test_bumps_survive_tangling(self):
         for language in (name for name in LANGUAGES if name in ("python", "clojure")):
             with self.subTest(language=language), scaffold(language) as dest:
-                result = run(["make", "-s", "patch"], dest)
+                result = run(["make", "-s", "minor"], dest)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 before = run(["make", "-s", "version"], dest).stdout.strip()
                 expression = f'(progn (require \'org) (require \'ob-tangle) (setq org-confirm-babel-evaluate nil) (org-babel-tangle-file "{dest / (language + ".org")}"))'

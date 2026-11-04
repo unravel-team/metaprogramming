@@ -1,4 +1,5 @@
 (ns metaprogramming.server
+  (:require [metaprogramming.core :as core])
   (:import [com.sun.net.httpserver HttpExchange HttpHandler HttpServer]
            [java.net InetSocketAddress]
            [java.nio.charset StandardCharsets]))
@@ -31,7 +32,11 @@
     server))
 
 (defn -main
-  []
-  (let [port (Integer/parseInt (or (System/getenv "PORT") "8080"))]
-    (start! port)
-    (println (str "Clojure scaffold listening on 0.0.0.0:" port)))) ; [tag:health-route]
+  [& args]
+  (cond (= ["--version"] args) (println (core/version))
+        (= ["--help"] args) (println "Usage: clojure -M:run [--version|--help]")
+        (seq args) (throw (ex-info "Unknown arguments; use --help"
+                                   {:args args}))
+        :else (let [port (Integer/parseInt (or (System/getenv "PORT") "8080"))]
+                (start! port)
+                (println (str "Clojure scaffold listening on 0.0.0.0:" port))))) ; [tag:health-route]

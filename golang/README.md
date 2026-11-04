@@ -147,8 +147,12 @@ uses Dockerfile application binary only, so module publication does not package 
 separate container artifact. `make deploy` calls Fly only; no deployment happens from
 normal checks or releases.
 
-`make version` prints plain semantic version from `VERSION`. `make major`, `make
-minor`, and `make patch` update only that metadata with normal reset rules. A v2+
+`VERSION` stores only major.minor. `make version` appends the number of commits
+reachable from Git HEAD, including merged history. `make build` injects that
+value into the binary. `bin/golang --version` prints it without starting the server.
+Raw `go build` uses major.minor.0-unknown unless the caller supplies the linker value.
+Build and install require complete Git history, not a shallow clone or archive.
+`make major` and `make minor` change only `VERSION`. There is no patch bump. A v2+
 bump refuses until `go.mod` module path deliberately ends in matching `/vN`, as Go
 module imports require. `make release` requires clean, committed standalone Git root,
 validates/builds it, then creates local annotated `vVERSION` tag. It never commits,

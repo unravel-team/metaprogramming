@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from test_scaffold_contract import ROOT, fake_tool
+from test_commit_version import repository
 
 CACHES = {
     "python": [".cache/uv", ".pytest_cache", ".ruff_cache"],
@@ -119,6 +120,9 @@ class MakefileInstallation(unittest.TestCase):
     def go_installation(self):
         with fixture("golang") as (root, env, base):
             env["HOME"] = str(base / "temporary home")
+            shutil.copy2(ROOT / "golang/scripts/release.sh", root / "scripts/release.sh")
+            shutil.copy2(ROOT / "golang/VERSION", root / "VERSION")
+            repository(root)
             fake_tool(base / "tools", "go", '''
 if [ "${FAIL_GATE:-}" = 1 ] && [ "$*" = "mod verify" ]; then exit 19; fi
 printf '%s\\n' "$*" >> "$CALLS"

@@ -55,9 +55,11 @@ only exact `yes` removes volumes. No bypass variable exists.
 
 ## Optional CLI installation
 
-This template has no CLI entry point, so its Makefile has no install or uninstall targets.
+This template has a module version command but no installed console entry point.
+Its Makefile has no install or uninstall targets.
 If your project ships a CLI, declare it under `[project.scripts]` and add these targets.
 Replace `your-package-name` with the package name from `pyproject.toml`, not the command name.
+For the wheel filename, replace `your_package_name` with that normalized name, using underscores.
 The `##` comments expose both targets in `make help`.
 
   ```makefile
@@ -65,14 +67,17 @@ The `##` comments expose both targets in `make help`.
   BINDIR ?= $(PREFIX)/bin
 
   .PHONY: install
-  install: build; @UV_TOOL_BIN_DIR="$(BINDIR)" uv tool install --force . ## Build with gates, then install the CLI; no sudo
+  install: build ## Build with gates, then install the versioned wheel without sudo
+  	@version=$$(python3 scripts/release.py build-version) || exit 2; \
+  	UV_TOOL_BIN_DIR="$(BINDIR)" uv tool install --force "dist/your_package_name-$$version-py3-none-any.whl"
 
   .PHONY: uninstall
   uninstall: ; @UV_TOOL_BIN_DIR="$(BINDIR)" uv tool uninstall your-package-name ## Remove the CLI package; no sudo
   ```
 
 `install: build` runs checks and default tests before it builds the wheel and source distribution.
-UV then installs the package in an isolated tool environment.
+UV then installs the versioned wheel in an isolated tool environment.
+Do not install from `.` because that uses the development placeholder.
 The default executable directory is `~/.local/bin`. Add it to your shell's `PATH`.
 Use `PREFIX="$HOME/tools"` or `BINDIR="$HOME/tools/bin"` to override it.
 `BINDIR` takes precedence. Use the same override for uninstall. Never use `sudo`.
@@ -102,9 +107,17 @@ artifacts. Customize `project.name`, package description, and `fly.toml` app
 name before distribution. `make deploy` rejects placeholder Fly app identity;
 container binds `0.0.0.0:8080` and Fly checks `/health`.
 
-`make version` prints plain semantic version. `make major`, `make minor`, and
-`make patch` update project metadata, UV lock metadata, and literate source
-sequentially after prevalidation, with standard reset rules. `make release`
+`VERSION` stores only major.minor. `make version` appends the number of commits
+reachable from Git HEAD, including merged history. `make major` and `make minor`
+change only `VERSION`. There is no patch bump.
+The `0.1.0` in `pyproject.toml` and `uv.lock` is a development placeholder.
+`make build` stages a temporary source tree, injects the full package and runtime
+version, and builds the wheel and source distribution there. The tracked
+manifests, lock, and Org source do not change.
+`python -m python_scaffold --version` prints the embedded version without starting
+the HTTP service. Direct source or raw UV builds print major.minor.0-unknown.
+Build requires complete Git history, not a shallow clone or archive.
+Version helpers never create commits, tags, or branches. `make release`
 requires this copied scaffold to be clean standalone Git root before and after
 validation/build, then creates local annotated `vVERSION` tag. It never commits,
 pushes, or changes branches. `make deploy-pypi` requires unique package name,

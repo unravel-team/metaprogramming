@@ -57,11 +57,15 @@ It requires network access and `CLJ_WATSON_NVD_API_KEY`; optional OSS Index anal
 unless a project chooses to configure credentials. `make ci` includes this
 networked audit after offline checks and default tests.
 
-`make version` prints plain semantic version from `VERSION`. `make major`,
-`make minor`, and `make patch` change only that metadata with normal semver reset
-rules; they never commit, tag, or push. These targets call the matching native
-`build.clj` tasks (`clojure -Srepro -T:build version`, `major`, `minor`, or `patch`),
-sharing version validation with JAR/POM generation. `make release` validates and creates only
+`resources/VERSION` stores only major.minor. `make version` appends the number
+of commits reachable from Git HEAD, including merged history. The JAR contains
+the full version in its POM and `metaprogramming/version.txt`. The public
+`metaprogramming.core/version` function reads that embedded value.
+`clojure -Srepro -M:run --version` prints the version without starting the server.
+A direct source run prints major.minor.0-unknown. Build requires complete Git
+history, not a shallow clone or archive.
+`make major` and `make minor` change only `resources/VERSION`. There is no patch bump.
+Make invokes native `build.clj` tasks. They never commit, tag, push, or change branches. `make release` validates and creates only
 a local annotated `vVERSION` tag when this copied directory is clean standalone
 Git root. It rejects nested scaffold copies, preventing tags in a containing
 repository. `make deploy-clojars` additionally requires a unique library
@@ -77,4 +81,4 @@ and launches that enriched REPL; no global user aliases are assumed.
 `clojure.org` is source of generated workflow, config, and source files. After
 editing its blocks, run Org Babel tangle and require byte-for-byte parity before
 committing. `upgrade-deps` updates its `deps.edn` block before the next tangle.
-`VERSION` is intentionally outside Org so version bumps survive tangling.
+`resources/VERSION` is intentionally outside Org so version bumps survive tangling.

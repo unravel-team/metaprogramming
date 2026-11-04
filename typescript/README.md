@@ -30,7 +30,7 @@ Router application. `GET /health` returns `{ "status": "ok" }`
 `package.json` is private and keeps only application dependencies and scripts.
 After its gates pass, `make build` runs `next build`, emits library JavaScript
 and declarations, then stages `dist/package.json` and `dist/README.md`. That
-staged manifest inherits package name, version, and description, but declares
+staged manifest inherits the package name and description, computes the version, and declares
 only library-relative `index.js`/`index.d.ts` exports—no Next/React dependencies
 or application scripts. Verify exactly what consumers receive with:
 
@@ -120,9 +120,15 @@ variable exists.
 ## Build, release, and publish safety
 
 Customize package name, description, and Fly app name before releasing. `make
-deploy` rejects placeholder Fly app identity. `make version` prints plain semantic
-version; `make major`, `make minor`, and `make patch` only update `package.json`
-with normal semver reset rules. They never create commits, tags, or branches.
+deploy` rejects placeholder Fly app identity. `package.json` stores only major.minor in its private root manifest.
+`make version` appends the number of commits reachable from Git HEAD, including
+merged history. `make major` and `make minor` change only that base version.
+There is no patch bump. The staged `dist/package.json` and `dist/version.js`
+contain the full version. `node dist/cli.js --version` prints it, and the library
+exports `version`. Neither needs Git at runtime.
+Build requires complete Git history, not a shallow clone or archive.
+Direct builds without complete history use major.minor.0-unknown.
+Version helpers never create commits, tags, or branches.
 
 `make release` requires clean standalone Git repository root before and after
 build, then creates local annotated `vVERSION` tag. It never pushes. `make
