@@ -124,9 +124,11 @@ The default is =~/.local/bin=. Set =PREFIX= to change the default prefix or
 Use the same override for =make uninstall=. Add the destination to your shell's =PATH=.
 
 Go copies =bin/golang= with executable permissions. Rename that path and both targets
-when you rename the command. Python has no CLI entry point, so its template documents
-optional targets instead. After adding =[project.scripts]=, use =uv tool install --force .=
-from the built project with =UV_TOOL_BIN_DIR=$(BINDIR)=. Remove the installed package
+when you rename the command. Python has no installed console entry point, so its
+template documents optional targets. After adding =[project.scripts]=, install
+the versioned wheel from =dist/= with =uv tool install --force <wheel>= and
+=UV_TOOL_BIN_DIR=$(BINDIR)=. Do not install from =.= because that uses development
+metadata instead of the embedded build version. Remove the installed package
 with =uv tool uninstall <package-name>= using the same environment.
 See each language README for the targets or recipe.
 
@@ -168,10 +170,36 @@ add skill commands to applications that ship no skill.
 
 * Version, release, and publication
 
-=make version= prints semantic version. =make major=, =make minor=, and =make
-patch= change version metadata only, using normal semver reset rules. They never
-commit, tag, push, or change branches. Go v2+ bumps additionally require matching
-=/vN= module import path.
+Every CLI exposes =--version=. It prints =major.minor.patch= and exits without
+opening a store, contacting a server, or starting the application. The build
+embeds this value, so an installed artifact does not need Git or a checkout.
+
+The tracked release version contains only =major.minor=. Go and Python use
+=VERSION=. Clojure uses =resources/VERSION= so direct source runs can read it from
+the classpath. TypeScript uses the private root =package.json= version.
+Python's =pyproject.toml= and =uv.lock= retain =0.1.0= as a development placeholder,
+not a release version. The Python build replaces that placeholder in a temporary
+source tree. It does not change the tracked manifests, lock, or Org source.
+
+The patch is exactly =git rev-list --count HEAD=. Count all reachable commits,
+including merged history. Do not count only the first parent or use a tag,
+timestamp, dirty suffix, or manually stored patch. In a colocated jj repository,
+Git =HEAD= identifies the last committed change, not the current jj working change.
+Dirty source does not add a commit. Release guards still require clean source.
+Two branches can have the same count, so a version is not a unique commit identity.
+
+=make version= prints the computed version. =make build= and =make install= require
+Git, a committed =HEAD=, and complete history. They fail with a clear message for
+archives, unborn repositories, and shallow clones. Fetch full history before a
+release build. Direct builds that bypass these gates use =major.minor.0-unknown=
+when they cannot establish a full count. Raw Go builds always use this fallback
+unless the caller supplies the build value. Never present a partial count as real.
+
+=make major= increments major and resets minor to zero. =make minor= increments
+minor. Both change only the tracked release metadata. There is no =make patch=.
+These helpers never commit, tag, push, or change branches. Go v2+ bumps additionally
+require a matching =/vN= module import path. Release and publication also require
+complete Git history.
 
 =make release= validates and builds clean, committed, standalone repository, then
 creates local annotated =vVERSION= tag. It refuses nested template folder, so a

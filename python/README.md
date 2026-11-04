@@ -62,18 +62,18 @@ Replace `your-package-name` with the package name from `pyproject.toml`, not the
 For the wheel filename, replace `your_package_name` with that normalized name, using underscores.
 The `##` comments expose both targets in `make help`.
 
-  ```makefile
-  PREFIX ?= $(HOME)/.local
-  BINDIR ?= $(PREFIX)/bin
+```makefile
+PREFIX ?= $(HOME)/.local
+BINDIR ?= $(PREFIX)/bin
 
-  .PHONY: install
-  install: build ## Build with gates, then install the versioned wheel without sudo
-  	@version=$$(python3 scripts/release.py build-version) || exit 2; \
-  	UV_TOOL_BIN_DIR="$(BINDIR)" uv tool install --force "dist/your_package_name-$$version-py3-none-any.whl"
+.PHONY: install
+install: build ## Build with gates, then install the versioned wheel without sudo
+	@version=$$(python3 scripts/release.py build-version) || exit 2; \
+	UV_TOOL_BIN_DIR="$(BINDIR)" uv tool install --force "dist/your_package_name-$$version-py3-none-any.whl"
 
-  .PHONY: uninstall
-  uninstall: ; @UV_TOOL_BIN_DIR="$(BINDIR)" uv tool uninstall your-package-name ## Remove the CLI package; no sudo
-  ```
+.PHONY: uninstall
+uninstall: ; @UV_TOOL_BIN_DIR="$(BINDIR)" uv tool uninstall your-package-name ## Remove the CLI package; no sudo
+```
 
 `install: build` runs checks and default tests before it builds the wheel and source distribution.
 UV then installs the versioned wheel in an isolated tool environment.
