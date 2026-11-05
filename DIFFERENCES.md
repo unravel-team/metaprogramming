@@ -1,6 +1,6 @@
 # Language scaffold differences
 
-All four folders are standalone copies with same core Make workflow:
+All five folders are standalone copies with same core Make workflow:
 `doctor`, `init`, `check`, `format`, `test`, `test-coverage`, `build`, `ci`,
 cleaning, local infrastructure, migrations, Fly deployment, and release/version
 targets. `init` is sole normal setup target. `build` waits for `check` and default
@@ -22,6 +22,11 @@ invoke `init` or explicit installers. Native resolvers may still fetch missing
 cached dependencies; Clojure has no frozen/offline guarantee. `upgrade-deps` is
 explicit maintenance and may change package metadata/locks.
 
+Rust pins Rust 1.98.1 through rust-toolchain.toml, including rustfmt, Clippy, and LLVM tools.
+Its `init` fetches locked crates and installs pinned cargo-llvm-cov, cargo-audit, and SQLx CLI into `.tools/bin`.
+`cargo metadata --locked` rejects dependency changes without rewriting Cargo.lock.
+If the pinned toolchain is absent, rustup downloads it.
+
 ## Checks, tests, and coverage
 
 `test` always runs unit plus property suites. Integration and LLM categories are
@@ -36,8 +41,13 @@ arbitrary coverage percentage.
 | Go | `go test` with Hegel (pilot) | Module check, non-mutating gofmt, `go vet`, pinned `golangci-lint`, tagref. | Atomic profile, function summary, and HTML in `coverage/`; includes all packages and excludes only integration/LLM test prefixes. Unexecuted packages can be zero. |
 | Clojure | Cognitect runner with test.check | Base plus test/run/Migratus classpath resolution, pinned zprint, pinned clj-kondo, tagref. | Clofidence HTML in `coverage/` for unit/property tests; includes tested `app/` production source, skips test namespaces, and rethrows runner failures after reporting. External paths remain uncovered. |
 
-Property-test failures shrink generated cases: Hypothesis, Hegel, and test.check
-provide shrinking. The Hegel pilot pins TypeScript 0.4.7 and Go v0.9.9; both use
+Rust uses Cargo tests with proptest for generated cases and shrinking.
+Its checks run rustfmt, Clippy on all targets with `-D warnings`, locked metadata resolution, and tagref.
+Coverage uses cargo-llvm-cov for library and CLI source with terminal, HTML, and LCOV reports.
+Optional external suites start empty and Cargo accepts zero tests without hiding runner failures.
+
+Property-test failures shrink generated cases: Hypothesis, Hegel, test.check,
+and proptest provide shrinking. The Hegel pilot pins TypeScript 0.4.7 and Go v0.9.9; both use
 native engines and retain their existing test runners. TypeScript installs its
 platform package and explicitly permits Koffi's install script. Go copies its
 module-bundled engine to `.tools/libhegel` during `init`/`upgrade-deps`, bypassing
@@ -58,6 +68,9 @@ combines check, default tests, and audit.
 | Go | project-local `govulncheck` | `make init` and vulnerability database network access. |
 | Clojure | `clj-watson` with CVSS threshold zero, scanning base plus `:migratus` | Network plus `CLJ_WATSON_NVD_API_KEY`; optional OSS Index is disabled unless project configures it. |
 
+Rust uses the pinned project-local cargo-audit to scan Cargo.lock against RustSec advisories.
+It requires network access and remains separate from `check`.
+
 ## Services, migrations, and local data
 
 Each template has PostgreSQL Compose configuration, named volume, `.env.example`,
@@ -71,6 +84,11 @@ and requires a successful build; it is never part of normal verification or rele
 | TypeScript | Next development server on port 3000 | dbmate | `DATABASE_URL` uses `.env` defaults or exported override. |
 | Go | project-local Air on port 8080; reload builds only `tmp/main` | Goose | Exported `DATABASE_URL` wins; otherwise target reads a simple value from `.env` without executing it. |
 | Clojure | JVM HTTP server on port 8080 | Migratus | Exported `DATABASE_URL` wins; otherwise reads a plain unquoted value from `.env` as data, never shell code. |
+
+Rust runs Axum with `cargo run --locked -- serve` on port 8080 without a file watcher.
+SQLx CLI manages reversible SQL migration pairs.
+An exported `DATABASE_URL` wins over a plain value read from `.env` as data, never as shell code.
+The service itself reads exported `HOST` and `PORT`, not `.env`.
 
 `migrate-create` creates migration files; Python's Alembic autogeneration also
 inspects the configured database. `migrate` contacts that database.
@@ -87,12 +105,16 @@ exact `yes`; EOF, refusal, or any other response keeps local data.
 | Go | Runnable `bin/golang` Fly binary. | Uses `GOCACHE=.cache/go-build`; clears only that project build/test cache, preserving shared and module caches. |
 | Clojure | Library JAR in `target/`, never installed into local Maven. | Removes project CLI/linter cache and preserves global Maven cache. |
 
+Rust builds `bin/rustlang` and a local release rlib.
+Its `clean-cache` removes only the forced project `target/` compilation directory.
+The shared Cargo registry, pinned helpers, and proptest replay cases remain untouched.
+
 `clean` removes generated build and coverage artifacts separately from cache cleanup.
 All `clean-cache` targets reject symlinked paths/ancestors before deleting caches.
 
 ## User CLI installation and agent skills
 
-Go supplies `make install` and `make uninstall` because it builds the executable `bin/golang`.
+Go and Rust supply `make install` and `make uninstall` for `bin/golang` and `bin/rustlang`.
 Installation depends on `build`, including its check and test gates.
 It copies the executable to `~/.local/bin` without `sudo`.
 `PREFIX` changes the prefix and `BINDIR` overrides the executable directory.
@@ -131,6 +153,12 @@ folder.
 | TypeScript | Private root `package.json` holds major.minor. Staging computes the full version in `dist/package.json` and `dist/version.js`. | `deploy-npm`: needs unique package name, `NPM_TOKEN`, and current exact-HEAD annotated tag; temporary restrictive npm config supplies registry credential and publishes staged `dist/` only. |
 | Go | `VERSION`; v2+ version requires matching `/vN` module path. | `deploy-go`: needs non-placeholder public module, `origin`, credentials, and current tag; pushes tag for module discovery rather than uploading registry artifact. |
 | Clojure | `resources/VERSION` holds major.minor. The JAR and POM embed the full version and library identity. | `deploy-clojars`: needs unique `build.clj` library, Clojars credentials, current tag, JAR, and POM. |
+
+Rust stores major.minor in `VERSION` and embeds the commit-count version through its build script.
+Direct Cargo builds report major.minor.0-unknown unless the caller supplies `BUILD_VERSION`.
+Cargo.toml and Cargo.lock retain development metadata during normal builds.
+`deploy-crates` requires a unique package name, `CARGO_REGISTRY_TOKEN`, and the exact current annotated release tag.
+It stages the release manifest, lock, and embedded version under `dist/release/` before `cargo publish --locked`.
 
 Publication targets independently repeat standalone, clean-state, identity,
 credential, and exact-release-tag guards. `release`, `ci`, checks, and tests never
