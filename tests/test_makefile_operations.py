@@ -31,10 +31,11 @@ def fixture(language):
             (root / name).mkdir()
         tools = base / "tools"
         for tool in ("uv", "corepack", "go", "clojure", "cargo"):
-            fake_tool(tools, tool, 'printf "%s|%s|%s|%s|%s\\n" "$0 $*" "${UV_CACHE_DIR:-}" "${npm_config_store_dir:-}" "${GOCACHE:-}" "${GOLANGCI_LINT_CACHE:-}" >> "$CALLS"')
+            fake_tool(tools, tool, 'printf "%s|%s|%s|%s|%s|%s\\n" "$0 $*" "${UV_CACHE_DIR:-}" "${npm_config_store_dir:-}" "${GOCACHE:-}" "${GOLANGCI_LINT_CACHE:-}" "${CARGO_TARGET_DIR:-}" >> "$CALLS"')
         env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", CALLS=str(base / "calls"),
                    UV_CACHE_DIR=str(base / "shared"), npm_config_store_dir=str(base / "shared"),
-                   GOCACHE=str(base / "shared"), GOLANGCI_LINT_CACHE=str(base / "shared"))
+                   GOCACHE=str(base / "shared"), GOLANGCI_LINT_CACHE=str(base / "shared"),
+                   CARGO_TARGET_DIR=str(base / "shared"))
         yield root, env, base
 
 
@@ -63,6 +64,24 @@ class MakefileOperations(unittest.TestCase):
                     self.assertIn(expected, calls)
                     self.assertNotIn("install", calls)
                     (base / "calls").unlink()
+
+    def test_plain_migration_environment_is_data_and_exported_value_wins(self):
+        for language, tool in (("golang", "goose"), ("rustlang", "sqlx")):
+            for override in (False, True):
+                with self.subTest(language=language, override=override), fixture(language) as (root, env, base):
+                    env.pop("DATABASE_URL", None)
+                    file_url = "postgres://fixture/$(touch injected)"
+                    (root / ".env").write_text(f"DATABASE_URL={file_url}\n")
+                    fake_tool(root / ".tools/bin", tool, 'printf "%s\\n" "$@" >> "$CALLS"')
+                    if override:
+                        env["DATABASE_URL"] = "postgres://exported-override"
+                    result = make(root, env, "migrate-status")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertFalse((root / "injected").exists())
+                    calls = (base / "calls").read_text()
+                    self.assertIn(env["DATABASE_URL"] if override else file_url, calls)
+                    if override:
+                        self.assertNotIn(file_url, calls)
 
     def test_operational_targets_propagate_tool_failure(self):
         for language in CACHES:
@@ -121,11 +140,11 @@ class MakefileOperations(unittest.TestCase):
 
 class MakefileInstallation(unittest.TestCase):
     @contextmanager
-    def go_installation(self):
-        with fixture("golang") as (root, env, base):
+    def cli_installation(self, language):
+        with fixture(language) as (root, env, base):
             env["HOME"] = str(base / "temporary home")
-            shutil.copy2(ROOT / "golang/scripts/release.sh", root / "scripts/release.sh")
-            shutil.copy2(ROOT / "golang/VERSION", root / "VERSION")
+            shutil.copy2(ROOT / language / "scripts/release.sh", root / "scripts/release.sh")
+            shutil.copy2(ROOT / language / "VERSION", root / "VERSION")
             repository(root)
             fake_tool(base / "tools", "go", '''
 if [ "${FAIL_GATE:-}" = 1 ] && [ "$*" = "mod verify" ]; then exit 19; fi
@@ -136,14 +155,22 @@ if [ "$1" = build ]; then
     printf '#!/bin/sh\\nprintf installed-cli\\n' > "$1"
 fi
 ''')
+            fake_tool(base / "tools", "cargo", '''
+if [ "${FAIL_GATE:-}" = 1 ] && [ "$1" = metadata ]; then exit 19; fi
+printf '%s\\n' "$*" >> "$CALLS"
+if [ "$1" = build ]; then
+    mkdir -p "$CARGO_TARGET_DIR/release"
+    printf '#!/bin/sh\\nprintf installed-cli\\n' > "$CARGO_TARGET_DIR/release/rustlang"
+fi
+''')
             fake_tool(base / "tools", "gofmt", "exit 0")
             fake_tool(base / "tools", "tagref", "exit 0")
             fake_tool(root / ".tools/bin", "golangci-lint", "exit 0")
             yield root, env, base
 
-    def test_go_install_and_uninstall_destinations(self):
-        for mode in ("default", "prefix", "bindir"):
-            with self.subTest(mode=mode), self.go_installation() as (root, env, base):
+    def test_cli_install_and_uninstall_destinations(self):
+        for language, mode in ((lang, mode) for lang in ("golang", "rustlang") for mode in ("default", "prefix", "bindir")):
+            with self.subTest(language=language, mode=mode), self.cli_installation(language) as (root, env, base):
                 arguments = []
                 destination = Path(env["HOME"]) / ".local/bin"
                 if mode == "prefix":
@@ -154,8 +181,8 @@ fi
                     arguments = [f"PREFIX={base / 'unused'}", f"BINDIR={destination}"]
                 result = make(root, env, "install", *arguments)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                installed = destination / "golang"
-                self.assertEqual(installed.read_bytes(), (root / "bin/golang").read_bytes())
+                installed = destination / language
+                self.assertEqual(installed.read_bytes(), (root / "bin" / language).read_bytes())
                 self.assertEqual(installed.stat().st_mode & 0o777, 0o755)
                 execution = subprocess.run([str(installed)], capture_output=True, text=True, timeout=5)
                 self.assertEqual((execution.returncode, execution.stdout), (0, "installed-cli"))
@@ -173,17 +200,18 @@ fi
                 for target in ("install", "uninstall"):
                     self.assertTrue(any(line.split()[0] == target for line in help_result.stdout.splitlines()))
 
-    def test_go_failed_build_gate_preserves_existing_installation(self):
-        with self.go_installation() as (root, env, base):
-            destination = Path(env["HOME"]) / ".local/bin/golang"
-            destination.parent.mkdir(parents=True)
-            destination.write_text("existing installation")
-            env["FAIL_GATE"] = "1"
-            result = make(root, env, "install")
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Error 19", result.stderr)
-            self.assertEqual(destination.read_text(), "existing installation")
-            self.assertFalse((root / "bin/golang").exists())
+    def test_cli_failed_build_gate_preserves_existing_installation(self):
+        for language in ("golang", "rustlang"):
+            with self.subTest(language=language), self.cli_installation(language) as (root, env, base):
+                destination = Path(env["HOME"]) / ".local/bin" / language
+                destination.parent.mkdir(parents=True)
+                destination.write_text("existing installation")
+                env["FAIL_GATE"] = "1"
+                result = make(root, env, "install")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Error 19", result.stderr)
+                self.assertEqual(destination.read_text(), "existing installation")
+                self.assertFalse((root / "bin" / language).exists())
 
 
 class MakefileCaches(unittest.TestCase):
@@ -196,11 +224,11 @@ class MakefileCaches(unittest.TestCase):
                                  "Re-inclusion patterns require checking cache exclusion precedence")
 
     def test_commands_use_project_caches_even_with_external_environment(self):
-        for language, field, path in (("python", 1, ".cache/uv"), ("typescript", 2, ".cache/pnpm/store"), ("golang", 3, ".cache/go-build")):
+        for language, field, path in (("python", 1, ".cache/uv"), ("typescript", 2, ".cache/pnpm/store"), ("golang", 3, ".cache/go-build"), ("rustlang", 5, "target")):
             with self.subTest(language=language), fixture(language) as (root, env, base):
                 result = make(root, env, "test-unit")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                fields = (base / "calls").read_text().strip().rsplit("|", 4)
+                fields = (base / "calls").read_text().strip().rsplit("|", 5)
                 if language == "typescript":
                     self.assertIn(f'--store-dir {(root / path).resolve()}', fields[0])
                 else:
