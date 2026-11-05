@@ -10,7 +10,7 @@ Each language folder is complete starting point for one service and library. Cop
 one folder into its own Git repository before customization. Scaffolds do not
 coordinate through root Makefile or hidden bootstrap scripts.
 
-Choose one of =clojure/=, =golang/=, =python/=, or =typescript/=. Then replace
+Choose one of =clojure/=, =golang/=, =python/=, =rustlang/=, or =typescript/=. Then replace
 placeholder package/library and Fly app identities before releasing or deploying.
 Read copied folder's =README.md= for language-specific details.
 
@@ -25,6 +25,7 @@ checking, and Fly CLI is needed only for Fly deployment.
 | =python/=    | Python 3.12+, =uv=, =tagref=                        | locked Python dependencies                         |
 | =typescript/=| Node.js 22+, Corepack, =tagref=                     | locked pnpm dependencies                           |
 | =golang/=    | Go 1.26+, =tagref=                                  | modules; pinned local Air, Goose, audit, lint tools|
+| =rustlang/=  | rustup, Git, =tagref=                               | locked crates; pinned local coverage, audit, SQLx tools |
 | =clojure/=   | JDK 21+, Clojure CLI, =tagref=                      | pinned Clojure aliases                             |
 
 In copied scaffold:
@@ -56,13 +57,13 @@ maintenance and review resulting metadata and lock changes.
 | =test-all=             | Run every test category. |
 | =test-coverage=        | Write coverage separately from normal tests. |
 | =build=                | Wait for =check= and default =test= before artifact creation; gates may run concurrently. |
-| =install= / =uninstall= | CLI projects: install after =build= / remove the installed CLI. Present in Go; optional in Python after adding a CLI entry point. |
+| =install= / =uninstall= | CLI projects: install after =build= / remove the installed CLI. Present in Go and Rust; optional in Python after adding a CLI entry point. |
 | =audit-deps=           | Networked advisory scan, separate from offline checks. |
 | =ci=                   | Run =check=, default =test=, and =audit-deps=. |
 | =clean= / =clean-cache=| Remove generated artifacts / language-specific caches. |
 
-Property suites use Hypothesis (Python), Hegel (TypeScript and Go pilot), or
-test.check (Clojure). Generated failures shrink to small counterexamples. Optional
+Property suites use Hypothesis (Python), Hegel (TypeScript and Go pilot),
+test.check (Clojure), or proptest (Rust). Generated failures shrink to small counterexamples. Optional
 integration and LLM targets invoke their real runners; their documented empty-suite
 policy does not turn a runner failure into success.
 
@@ -81,11 +82,12 @@ After =make init=, normal dependency checks do not mutate manifests or locks:
 | =python/=    | =uv lock --check= validates =uv.lock=. | =pip-audit=; network required. |
 | =typescript/=| frozen pnpm lock validation without install. | pnpm audit; network required, fails at low severity. |
 | =golang/=    | =go mod verify= and =go mod tidy -diff=. | project-local =govulncheck=; network required. |
+| =rustlang/=  | =cargo metadata --locked= rejects lock changes. | project-local =cargo-audit=; network required. |
 | =clojure/=   | =-Srepro= resolves base plus =:test=, =:run=, and =:migratus= classpaths; not frozen/offline. | clj-watson scans base plus =:migratus=; network and =CLJ_WATSON_NVD_API_KEY= required. |
 
 Each scaffold supplies PostgreSQL Compose template and migration target. Migration
 tools remain language-native: Alembic (Python), dbmate (TypeScript), Goose (Go),
-and Migratus (Clojure). After Python =make init=, all Alembic migration targets
+Migratus (Clojure), and SQLx (Rust). After Python =make init=, all Alembic migration targets
 load =.env= through UV and an exported =DATABASE_URL= wins. =make migrate-create=
 creates a migration; Python's Alembic autogeneration also inspects the configured
 database. =make migrate= contacts that database. =make migrate-status= reports
@@ -104,6 +106,7 @@ after exact =yes=. EOF, refusal, and every other response preserve volumes.
 | =python/=    | FastAPI reload, port 8000 | wheel and source distribution |
 | =typescript/=| Next development server, port 3000 | Next app plus staged =dist/= library package |
 | =golang/=    | project-local Air, port 8080 | =bin/golang= Fly application binary |
+| =rustlang/=  | Axum with =cargo run --locked=, port 8080 | =bin/rustlang= and release library rlib |
 | =clojure/=   | JVM HTTP server, port 8080 | library JAR in =target/= |
 
 All deployed containers bind =0.0.0.0:8080= and expose =GET /health=. =make
@@ -123,7 +126,7 @@ The default is =~/.local/bin=. Set =PREFIX= to change the default prefix or
 =BINDIR= to set the destination directly. =BINDIR= takes precedence.
 Use the same override for =make uninstall=. Add the destination to your shell's =PATH=.
 
-Go copies =bin/golang= with executable permissions. Rename that path and both targets
+Go copies =bin/golang= and Rust copies =bin/rustlang= with executable permissions. Rename that path and both targets
 when you rename the command. Python has no installed console entry point, so its
 template documents optional targets. After adding =[project.scripts]=, install
 the versioned wheel from =dist/= with =uv tool install --force <wheel>= and
@@ -174,12 +177,15 @@ Every CLI exposes =--version=. It prints =major.minor.patch= and exits without
 opening a store, contacting a server, or starting the application. The build
 embeds this value, so an installed artifact does not need Git or a checkout.
 
-The tracked release version contains only =major.minor=. Go and Python use
+The tracked release version contains only =major.minor=. Go, Rust, and Python use
 =VERSION=. Clojure uses =resources/VERSION= so direct source runs can read it from
 the classpath. TypeScript uses the private root =package.json= version.
 Python's =pyproject.toml= and =uv.lock= retain =0.1.0= as a development placeholder,
 not a release version. The Python build replaces that placeholder in a temporary
 source tree. It does not change the tracked manifests, lock, or Org source.
+Rust also keeps development =0.1.0= metadata in =Cargo.toml= and =Cargo.lock=.
+Its Make build embeds the full version without changing either file.
+Explicit crate publication stages release metadata under =dist/release/=.
 
 The patch is exactly =git rev-list --count HEAD=. Count all reachable commits,
 including merged history. Do not count only the first parent or use a tag,
@@ -212,6 +218,7 @@ Publishing is explicit and credential-guarded:
 | =python/=    | =deploy-pypi= | Publish current wheel and source distribution with =UV_PUBLISH_TOKEN=. |
 | =typescript/=| =deploy-npm= | Publish staged =dist/= library package with =NPM_TOKEN= through restrictive temporary npm config. |
 | =golang/=    | =deploy-go= | Push current release tag to =origin= for module discovery; no central upload. |
+| =rustlang/=  | =deploy-crates= | Publish staged release source to crates.io with =CARGO_REGISTRY_TOKEN=. |
 | =clojure/=   | =deploy-clojars= | Publish current JAR/POM with Clojars credentials. |
 
 Every publication target requires unique identity, clean standalone exact-HEAD
@@ -225,6 +232,7 @@ troubleshooting language caches:
 - Python uses =.cache/uv= and removes only that UV cache plus project pytest/Ruff caches.
 - TypeScript uses =.cache/pnpm/store= and removes that store plus project Next/tool caches, not installed dependencies.
 - Go uses =GOCACHE=.cache/go-build= and clears only that build/test cache, preserving shared caches and downloaded modules.
+- Rust forces =CARGO_TARGET_DIR=target/= and removes only that compilation cache, preserving the shared Cargo registry and local helper tools.
 - Clojure removes project CLI and linter caches, preserving global Maven cache.
 
 All =clean-cache= targets reject symlinked deletion paths and parent directories.
