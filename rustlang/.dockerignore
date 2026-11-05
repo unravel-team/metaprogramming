@@ -1,0 +1,9 @@
+.git
+.jj
+.env
+.tools/
+target/
+bin/
+dist/
+coverage/
+.cache/
