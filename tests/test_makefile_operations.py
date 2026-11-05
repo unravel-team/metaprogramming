@@ -16,6 +16,7 @@ CACHES = {
     "typescript": [".cache/pnpm/store", ".next/cache", "node_modules/.cache", "coverage/.tmp"],
     "golang": [".cache/go-build"],
     "clojure": [".cpcache", ".clj-kondo/.cache"],
+    "rustlang": ["target"],
 }
 
 
@@ -29,7 +30,7 @@ def fixture(language):
         for name in ("src", "app", "test", "scripts"):
             (root / name).mkdir()
         tools = base / "tools"
-        for tool in ("uv", "corepack", "go", "clojure"):
+        for tool in ("uv", "corepack", "go", "clojure", "cargo"):
             fake_tool(tools, tool, 'printf "%s|%s|%s|%s|%s\\n" "$0 $*" "${UV_CACHE_DIR:-}" "${npm_config_store_dir:-}" "${GOCACHE:-}" "${GOLANGCI_LINT_CACHE:-}" >> "$CALLS"')
         env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", CALLS=str(base / "calls"),
                    UV_CACHE_DIR=str(base / "shared"), npm_config_store_dir=str(base / "shared"),
@@ -48,11 +49,13 @@ class MakefileOperations(unittest.TestCase):
             ("python", "alembic downgrade -1", "alembic current"),
             ("typescript", "dbmate --migrations-dir db/migrations down", "dbmate --migrations-dir db/migrations status"),
             ("golang", "postgres fixture-url down", "postgres fixture-url status"),
+            ("rustlang", "migrate revert --source migrations --database-url fixture-url", "migrate info --source migrations --database-url fixture-url"),
             ("clojure", "migratus.core/rollback", "migratus.core/pending-list"),
         ):
             with self.subTest(language=language), fixture(language) as (root, env, base):
                 env["DATABASE_URL"] = "fixture-url"
                 fake_tool(root / ".tools/bin", "goose", 'printf "%s\\n" "$*" >> "$CALLS"')
+                fake_tool(root / ".tools/bin", "sqlx", 'printf "%s\\n" "$*" >> "$CALLS"')
                 for target, expected in (("migrate-rollback", rollback), ("migrate-status", status)):
                     result = make(root, env, target)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -68,6 +71,7 @@ class MakefileOperations(unittest.TestCase):
                 for tool in ("uv", "corepack", "clojure"):
                     fake_tool(base / "tools", tool, "exit 19")
                 fake_tool(root / ".tools/bin", "goose", "exit 19")
+                fake_tool(root / ".tools/bin", "sqlx", "exit 19")
                 for target in ("migrate-rollback", "migrate-status"):
                     result = make(root, env, target)
                     self.assertNotEqual(result.returncode, 0)
@@ -184,7 +188,7 @@ fi
 
 class MakefileCaches(unittest.TestCase):
     def test_project_caches_are_excluded_from_docker_contexts(self):
-        for language in ("python", "typescript", "golang"):
+        for language in ("python", "typescript", "golang", "rustlang"):
             with self.subTest(language=language):
                 patterns = (ROOT / language / ".dockerignore").read_text().splitlines()
                 self.assertIn(".cache/", patterns)

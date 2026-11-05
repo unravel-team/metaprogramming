@@ -32,6 +32,7 @@ def repository(root):
 def version_command(language, action="version"):
     return {
         "golang": ["bash", "scripts/release.sh", action],
+        "rustlang": ["bash", "scripts/release.sh", action],
         "python": ["python3", "scripts/release.py", action],
         "typescript": ["node", "scripts/release.mjs", action],
         "clojure": ["clojure", "-Srepro", "-T:build", action],
@@ -86,6 +87,25 @@ class CommitVersions(unittest.TestCase):
                     strict = run(version_command(language, "build-version"), shallow)
                     self.assertNotEqual(strict.returncode, 0)
                     self.assertIn("full Git history", strict.stderr)
+
+    @unittest.skipUnless(shutil.which("cargo"), "Cargo required")
+    def test_rust_binary_embeds_version_without_changing_locked_metadata(self):
+        if "rustlang" not in LANGUAGES:
+            self.skipTest("Rust lane only")
+        with scaffold("rustlang") as root, tempfile.TemporaryDirectory() as outside:
+            repository(root)
+            before = {name: (root / name).read_bytes() for name in ("VERSION", "Cargo.toml", "Cargo.lock")}
+            result = run(["make", "-s", "-o", "check", "-o", "test", "build"], root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            git(root, "commit", "--allow-empty", "-qm", "after build")
+            result = run([str(root / "bin/rustlang"), "--version"], outside)
+            self.assertEqual((result.returncode, result.stdout), (0, "0.1.1\n"))
+            result = run(["cargo", "build", "--locked"], root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run([str(root / "target/debug/rustlang"), "--version"], outside)
+            self.assertEqual((result.returncode, result.stdout), (0, "0.1.0-unknown\n"))
+            for name, data in before.items():
+                self.assertEqual((root / name).read_bytes(), data, name)
 
     @unittest.skipUnless(shutil.which("go"), "Go required")
     def test_go_binary_embeds_version_and_direct_build_is_unknown(self):

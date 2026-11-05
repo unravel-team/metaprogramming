@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-LANGUAGES = tuple(os.environ.get("SCAFFOLD_LANG", "python typescript golang clojure").split())
+LANGUAGES = tuple(os.environ.get("SCAFFOLD_LANG", "python typescript golang clojure rustlang").split())
 TARGETS = {
     "help", "doctor", "init", "check", "check-format", "check-deps", "audit-deps",
     "format", "test", "test-unit", "test-property", "test-integration", "test-llm",
@@ -81,7 +81,7 @@ class ScaffoldContract(unittest.TestCase):
                         seen.add(name)
                         pending.extend(table.get(name, ()))
                     self.assertFalse({"init", "install", "uninstall"} & seen, target)
-                publish = {"python": "deploy-pypi", "typescript": "deploy-npm", "golang": "deploy-go", "clojure": "deploy-clojars"}[language]
+                publish = {"python": "deploy-pypi", "typescript": "deploy-npm", "golang": "deploy-go", "clojure": "deploy-clojars", "rustlang": "deploy-crates"}[language]
                 self.assertIn(publish, table)
                 result = run(["make", "--no-print-directory", "help"], ROOT / language)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -118,7 +118,7 @@ class ScaffoldContract(unittest.TestCase):
                             text = re.sub(pattern, f"{name}:\n\t@{command}\n", text, flags=re.M)
                     (dest / "Makefile").write_text(text)
                     tools = dest / "fake-bin"
-                    for tool in ("uv", "pnpm", "go", "clojure", "docker"):
+                    for tool in ("uv", "pnpm", "go", "clojure", "docker", "cargo"):
                         fake_tool(tools, tool, 'echo "$0 $*" >> "$PWD/build.calls"')
                     env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}")
                     result = run(["make", "--no-print-directory", "-j4", "build"], dest, env=env)
@@ -261,6 +261,7 @@ func TestLLMExcluded(t *testing.T) { t.Fatal("LLM escaped") }
             "typescript": ("pnpm-lock.yaml", "vitest.config.ts", "Dockerfile", "fly.toml", "src/app/page.tsx", "src/app/layout.tsx"),
             "golang": (".air.toml", "go.sum", "Dockerfile", "fly.toml"),
             "clojure": ("deps.edn", "build.clj", "Dockerfile", "fly.toml"),
+            "rustlang": ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs", ".env.example", "Dockerfile", "fly.toml", "tagref.yml", "README.md"),
         }
         for language in LANGUAGES:
             with self.subTest(language=language):
