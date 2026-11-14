@@ -6,13 +6,18 @@
 
 * Standalone language scaffolds
 
-Each language folder is complete starting point for one service and library. Copy
+Each language folder is a complete starting point for a service/library or CLI. Copy
 one folder into its own Git repository before customization. Scaffolds do not
 coordinate through root Makefile or hidden bootstrap scripts.
 
-Choose one of =clojure/=, =golang/=, =python/=, =rustlang/=, or =typescript/=. Then replace
+Choose one of =clojure/=, =golang/=, =python/=, =rustlang/=, =typescript/=, or =ziglang/=. Then replace
 placeholder package/library and Fly app identities before releasing or deploying.
 Read copied folder's =README.md= for language-specific details.
+
+=ziglang/= is a dependency-free CLI, not a service template. It starts with help,
+version, compiler checks, and built-in tests. It omits service infrastructure,
+migrations, publication, dependency audits, property suites, and coverage tooling.
+The service-specific sections below apply to the other five scaffolds.
 
 * Setup
 
@@ -27,6 +32,7 @@ checking, and Fly CLI is needed only for Fly deployment.
 | =golang/=    | Go 1.26+, =tagref=                                  | modules; pinned local Air, Goose, audit, lint tools|
 | =rustlang/=  | rustup, Git, =tagref=                               | locked crates; pinned local coverage, audit, SQLx tools |
 | =clojure/=   | JDK 21+, Clojure CLI, =tagref=                      | pinned Clojure aliases                             |
+| =ziglang/=   | Zig 0.17.0, Git, Make, Bash                         | compiler validation only; no dependencies or downloads |
 
 In copied scaffold:
 
@@ -37,7 +43,8 @@ make check test
 make build
 #+end_src
 
-=make init= is only normal setup entry point. It copies =.env.example= to =.env=
+=make init= is the only normal setup entry point. Zig needs no environment file.
+In the service templates, it copies =.env.example= to =.env=
 only when absent, then installs or prefetches checked-in dependencies as needed.
 Normal =check=, =test=, =build=, =dev=, and migration targets never invoke setup
 installers or deliberately update manifests/locks. Native dependency resolvers may
@@ -57,10 +64,18 @@ maintenance and review resulting metadata and lock changes.
 | =test-all=             | Run every test category. |
 | =test-coverage=        | Write coverage separately from normal tests. |
 | =build=                | Wait for =check= and default =test= before artifact creation; gates may run concurrently. |
-| =install= / =uninstall= | CLI projects: install after =build= / remove the installed CLI. Present in Go and Rust; optional in Python after adding a CLI entry point. |
+| =install= / =uninstall= | CLI projects: install after =build= / remove the installed CLI. Present in Go, Rust, and Zig; optional in Python after adding a CLI entry point. |
 | =audit-deps=           | Networked advisory scan, separate from offline checks. |
 | =ci=                   | Run =check=, default =test=, and =audit-deps=. |
 | =clean= / =clean-cache=| Remove generated artifacts / language-specific caches. |
+
+Zig keeps the applicable targets: =help=, =doctor=, =init=, =format=, =check=,
+=check-format=, =check-lint=, =test=, =test-unit=, =test-all=, =build=, =install=,
+=uninstall=, =ci=, =dev=, =clean=, =clean-cache=, and version/release helpers.
+Its =check= runs =zig fmt --check= and =zig build check=. Zig's static diagnostics
+are errors without a separate warnings-as-errors flag. Its =test= runs
+=zig build test=, including executable output and exit-status contracts.
+=ci= runs check and test only. No target installs ZLS or a third-party linter.
 
 Property suites use Hypothesis (Python), Hegel (TypeScript and Go pilot),
 test.check (Clojure), or proptest (Rust). Generated failures shrink to small counterexamples. Optional
@@ -85,7 +100,7 @@ After =make init=, normal dependency checks do not mutate manifests or locks:
 | =rustlang/=  | =cargo metadata --locked= rejects lock changes. | project-local =cargo-audit=; network required. |
 | =clojure/=   | =-Srepro= resolves base plus =:test=, =:run=, and =:migratus= classpaths; not frozen/offline. | clj-watson scans base plus =:migratus=; network and =CLJ_WATSON_NVD_API_KEY= required. |
 
-Each scaffold supplies PostgreSQL Compose template and migration target. Migration
+Each service scaffold supplies a PostgreSQL Compose template and migration target. Migration
 tools remain language-native: Alembic (Python), dbmate (TypeScript), Goose (Go),
 Migratus (Clojure), and SQLx (Rust). After Python =make init=, all Alembic migration targets
 load =.env= through UV and an exported =DATABASE_URL= wins. =make migrate-create=
@@ -108,6 +123,7 @@ after exact =yes=. EOF, refusal, and every other response preserve volumes.
 | =golang/=    | project-local Air, port 8080 | =bin/golang= Fly application binary |
 | =rustlang/=  | Axum with =cargo run --locked=, port 8080 | =bin/rustlang= and release library rlib |
 | =clojure/=   | JVM HTTP server, port 8080 | library JAR in =target/= |
+| =ziglang/=   | =zig build run= CLI; no listener | =bin/ziglang= in ReleaseSafe mode |
 
 All deployed containers bind =0.0.0.0:8080= and expose =GET /health=. =make
 deploy= builds locally, rejects placeholder Fly app identity, then calls Fly. No
@@ -126,7 +142,7 @@ The default is =~/.local/bin=. Set =PREFIX= to change the default prefix or
 =BINDIR= to set the destination directly. =BINDIR= takes precedence.
 Use the same override for =make uninstall=. Add the destination to your shell's =PATH=.
 
-Go copies =bin/golang= and Rust copies =bin/rustlang= with executable permissions. Rename that path and both targets
+Go copies =bin/golang=, Rust copies =bin/rustlang=, and Zig copies =bin/ziglang= with executable permissions. Rename that path and both targets
 when you rename the command. Python has no installed console entry point, so its
 template documents optional targets. After adding =[project.scripts]=, install
 the versioned wheel from =dist/= with =uv tool install --force <wheel>= and
@@ -178,7 +194,8 @@ opening a store, contacting a server, or starting the application. The build
 embeds this value, so an installed artifact does not need Git or a checkout.
 
 The tracked release version contains only =major.minor=. Go, Rust, and Python use
-=VERSION=. Clojure uses =resources/VERSION= so direct source runs can read it from
+=VERSION=. Zig also uses =VERSION=, while =build.zig.zon= retains development
+package metadata. Clojure uses =resources/VERSION= so direct source runs can read it from
 the classpath. TypeScript uses the private root =package.json= version.
 Python's =pyproject.toml= and =uv.lock= retain =0.1.0= as a development placeholder,
 not a release version. The Python build replaces that placeholder in a temporary
@@ -199,7 +216,8 @@ Git, a committed =HEAD=, and complete history. They fail with a clear message fo
 archives, unborn repositories, and shallow clones. Fetch full history before a
 release build. Direct builds that bypass these gates use =major.minor.0-unknown=
 when they cannot establish a full count. Raw Go builds always use this fallback
-unless the caller supplies the build value. Never present a partial count as real.
+unless the caller supplies the build value. Direct Zig builds also always use the
+fallback unless the caller supplies =-Dversion=. Never present a partial count as real.
 
 =make major= increments major and resets minor to zero. =make minor= increments
 minor. Both change only the tracked release metadata. There is no =make patch=.
@@ -234,9 +252,18 @@ troubleshooting language caches:
 - Go uses =GOCACHE=.cache/go-build= and clears only that build/test cache, preserving shared caches and downloaded modules.
 - Rust forces =CARGO_TARGET_DIR=target/= and removes only that compilation cache, preserving the shared Cargo registry and local helper tools.
 - Clojure removes project CLI and linter caches, preserving global Maven cache.
+- Zig forces the project =.zig-cache/= compilation cache and removes only that cache, preserving Zig's global cache.
 
 All =clean-cache= targets reject symlinked deletion paths and parent directories.
 Run =make init= to populate the project-local caches when needed.
+
+* Repository verification
+
+The repository intentionally has no root Makefile. Run existing contract tests
+with =python3 -m unittest discover -s tests -v=. The executable
+=scripts/check-org-tangle.sh= checks Python and Clojure literate-source parity.
+Run each scaffold's Make targets inside that folder. Root =make format=,
+=make check=, and =make test= are not applicable.
 
 * Recommended tools
 

@@ -1,11 +1,45 @@
 # Language scaffold differences
 
-All five folders are standalone copies with same core Make workflow:
-`doctor`, `init`, `check`, `format`, `test`, `test-coverage`, `build`, `ci`,
-cleaning, local infrastructure, migrations, Fly deployment, and release/version
-targets. `init` is sole normal setup target. `build` waits for `check` and default
-`test`; `ci` adds networked `audit-deps`. This document records intentional
-language differences rather than hiding them behind a root wrapper.
+All six folders are standalone copies. They share `help`, `doctor`, `init`,
+`check`, `format`, `test`, `build`, `ci`, cleaning, and release/version targets.
+`init` is the sole normal setup target. `build` waits for `check` and default `test`.
+The five service templates also supply coverage, infrastructure, migrations,
+Fly deployment, and dependency audits. Zig starts with a dependency-free CLI.
+This document records these differences rather than hiding them behind a root wrapper.
+The repository has no root Makefile. Root verification uses the Python tests and
+`scripts/check-org-tangle.sh`.
+
+## Zig CLI: the first layer
+
+Zig needs Zig 0.17.0, Git, Make, and Bash. `make init` compiles without installing
+anything. `build.zig.zon` has no dependencies. ZLS is optional and never installed
+by the scaffold. No environment file or configuration is needed.
+
+`make check` uses `zig fmt --check` and `zig build check`. The compiler check builds
+the CLI and unit tests without installing an artifact. Zig treats its static
+diagnostics as errors, so these checks need no warnings-as-errors flag or extra linter.
+`make test` runs `zig build test` through `test-unit`, including real CLI output
+and exit-status checks. `test-all` runs the same complete suite. `ci` runs check
+and test without a networked audit.
+
+Zig omits targets for capabilities it does not yet have: `check-deps`, `audit-deps`,
+`upgrade-deps`, `check-tagref`, property/integration/LLM suites, coverage,
+infrastructure, migrations, deployment, and registry publication.
+There are no placeholder targets that claim to perform these operations.
+The remaining sections describe service templates unless they explicitly include Zig.
+
+`make build` uses `ReleaseSafe` and writes `bin/ziglang` after check and test pass.
+`install` and `uninstall` follow the Go/Rust `PREFIX` and `BINDIR` convention.
+`VERSION` holds major.minor. Make embeds the full Git HEAD commit count with
+`-Dversion`. Direct `zig build` uses major.minor.0-unknown unless the caller supplies
+that option. Normal builds never change development metadata in `build.zig.zon`.
+`release` creates only a local annotated tag from clean standalone source.
+When forking, regenerate the package fingerprint as documented in the Zig README.
+
+Make forces `ZIG_LOCAL_CACHE_DIR` to `.zig-cache/`. `clean-cache` removes only this
+project cache, refuses symlinks, and preserves Zig's global cache.
+`clean` removes `bin/` and `zig-out/` separately. The CLI ships no skill.
+Its copied README contains the bundled-skill convention for future CLI projects.
 
 ## Setup and dependency consistency
 
@@ -29,7 +63,7 @@ If the pinned toolchain is absent, rustup downloads it.
 
 ## Checks, tests, and coverage
 
-`test` always runs unit plus property suites. Integration and LLM categories are
+In the service templates, `test` runs unit plus property suites. Integration and LLM categories are
 separate targets; `test-all` includes all categories. Empty optional selectors are
 accepted only according to each runner's stated policy. No scaffold enforces an
 arbitrary coverage percentage.
@@ -73,7 +107,7 @@ It requires network access and remains separate from `check`.
 
 ## Services, migrations, and local data
 
-Each template has PostgreSQL Compose configuration, named volume, `.env.example`,
+Each service template has PostgreSQL Compose configuration, named volume, `.env.example`,
 `GET /health`, Dockerfile, and `fly.toml`. Containers bind `0.0.0.0:8080` for
 Fly. `deploy` rejects placeholder Fly app identity before the remote operation
 and requires a successful build; it is never part of normal verification or release.
@@ -114,7 +148,7 @@ All `clean-cache` targets reject symlinked paths/ancestors before deleting cache
 
 ## User CLI installation and agent skills
 
-Go and Rust supply `make install` and `make uninstall` for `bin/golang` and `bin/rustlang`.
+Go, Rust, and Zig supply `make install` and `make uninstall` for `bin/golang`, `bin/rustlang`, and `bin/ziglang`.
 Installation depends on `build`, including its check and test gates.
 It copies the executable to `~/.local/bin` without `sudo`.
 `PREFIX` changes the prefix and `BINDIR` overrides the executable directory.
