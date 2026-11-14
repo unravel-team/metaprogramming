@@ -16,7 +16,13 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-LANGUAGES = tuple(os.environ.get("SCAFFOLD_LANG", "python typescript golang clojure rustlang").split())
+LANGUAGES = tuple(os.environ.get("SCAFFOLD_LANG", "python typescript golang clojure rustlang ziglang").split())
+CLI_TARGETS = {
+    "help", "doctor", "init", "check", "check-format", "check-lint", "format",
+    "test", "test-unit", "test-all", "build", "install", "uninstall", "ci",
+    "dev", "clean", "clean-cache", "version", "major", "minor", "release",
+}
+SERVICE_LANGUAGES = tuple(name for name in LANGUAGES if name != "ziglang")
 TARGETS = {
     "help", "doctor", "init", "check", "check-format", "check-deps", "audit-deps",
     "format", "test", "test-unit", "test-property", "test-integration", "test-llm",
@@ -27,6 +33,7 @@ TARGETS = {
 IGNORE = shutil.ignore_patterns(
     "node_modules", ".venv", ".tools", ".cache", ".hegel", ".cpcache", ".clj-kondo", "__pycache__",
     ".pytest_cache", ".ruff_cache", ".next", "coverage", "target", "dist", "bin", "tmp", ".env",
+    ".zig-cache", "zig-out",
 )
 
 
@@ -62,15 +69,19 @@ class ScaffoldContract(unittest.TestCase):
             with self.subTest(language=language):
                 text = (ROOT / language / "Makefile").read_text()
                 table = rules(text)
-                self.assertFalse(TARGETS - table.keys(), TARGETS - table.keys())
+                required = CLI_TARGETS if language == "ziglang" else TARGETS
+                self.assertFalse(required - table.keys(), required - table.keys())
                 self.assertNotRegex(text.lower(), r"dafny|install-hooks|pre-push|\.git/hooks")
                 self.assertFalse({n for n in table if n.startswith(("install-", "ensure-"))})
                 self.assertFalse({"sync", "venv", "localinstall", "deploy-lib"} & table.keys())
                 self.assertTrue({"check", "test"} <= table["build"])
                 self.assertNotIn("build-air", table["build"], "Sibling prerequisites can build before gates finish")
                 self.assertIn("check-format", table["check"])
-                self.assertIn("check-deps", table["check"])
-                self.assertTrue({"test-unit", "test-property"} <= table["test"])
+                if language != "ziglang":
+                    self.assertIn("check-deps", table["check"])
+                    self.assertTrue({"test-unit", "test-property"} <= table["test"])
+                else:
+                    self.assertIn("test-unit", table["test"])
                 for target in ("check", "test", "build", "dev", "migrate"):
                     pending = [target]
                     seen = set()
@@ -81,14 +92,15 @@ class ScaffoldContract(unittest.TestCase):
                         seen.add(name)
                         pending.extend(table.get(name, ()))
                     self.assertFalse({"init", "install", "uninstall"} & seen, target)
-                publish = {"python": "deploy-pypi", "typescript": "deploy-npm", "golang": "deploy-go", "clojure": "deploy-clojars", "rustlang": "deploy-crates"}[language]
-                self.assertIn(publish, table)
+                if language != "ziglang":
+                    publish = {"python": "deploy-pypi", "typescript": "deploy-npm", "golang": "deploy-go", "clojure": "deploy-clojars", "rustlang": "deploy-crates"}[language]
+                    self.assertIn(publish, table)
                 result = run(["make", "--no-print-directory", "help"], ROOT / language)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertGreaterEqual(len(result.stdout.splitlines()), len(TARGETS))
+                self.assertGreaterEqual(len(result.stdout.splitlines()), len(required))
 
     def test_volume_removal_requires_explicit_yes(self):
-        for language in LANGUAGES:
+        for language in SERVICE_LANGUAGES:
             for answer in ("", "no\n", "YES\n", "yes\n"):
                 with self.subTest(language=language, answer=answer), scaffold(language) as dest:
                     tools = dest / "fake-bin"
@@ -118,7 +130,7 @@ class ScaffoldContract(unittest.TestCase):
                             text = re.sub(pattern, f"{name}:\n\t@{command}\n", text, flags=re.M)
                     (dest / "Makefile").write_text(text)
                     tools = dest / "fake-bin"
-                    for tool in ("uv", "pnpm", "go", "clojure", "docker", "cargo"):
+                    for tool in ("uv", "pnpm", "go", "clojure", "docker", "cargo", "zig"):
                         fake_tool(tools, tool, 'echo "$0 $*" >> "$PWD/build.calls"')
                     env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}")
                     result = run(["make", "--no-print-directory", "-j4", "build"], dest, env=env)
@@ -262,6 +274,7 @@ func TestLLMExcluded(t *testing.T) { t.Fatal("LLM escaped") }
             "golang": (".air.toml", "go.sum", "Dockerfile", "fly.toml"),
             "clojure": ("deps.edn", "build.clj", "Dockerfile", "fly.toml"),
             "rustlang": ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs", ".env.example", "Dockerfile", "fly.toml", "tagref.yml", "README.md"),
+            "ziglang": ("build.zig", "build.zig.zon", "VERSION", "src/main.zig", "scripts/release.sh", "README.md", "AGENTS.md"),
         }
         for language in LANGUAGES:
             with self.subTest(language=language):

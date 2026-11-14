@@ -17,6 +17,7 @@ CACHES = {
     "golang": [".cache/go-build"],
     "clojure": [".cpcache", ".clj-kondo/.cache"],
     "rustlang": ["target"],
+    "ziglang": [".zig-cache"],
 }
 
 
@@ -30,12 +31,12 @@ def fixture(language):
         for name in ("src", "app", "test", "scripts"):
             (root / name).mkdir()
         tools = base / "tools"
-        for tool in ("uv", "corepack", "go", "clojure", "cargo"):
-            fake_tool(tools, tool, 'printf "%s|%s|%s|%s|%s|%s\\n" "$0 $*" "${UV_CACHE_DIR:-}" "${npm_config_store_dir:-}" "${GOCACHE:-}" "${GOLANGCI_LINT_CACHE:-}" "${CARGO_TARGET_DIR:-}" >> "$CALLS"')
+        for tool in ("uv", "corepack", "go", "clojure", "cargo", "zig"):
+            fake_tool(tools, tool, 'printf "%s|%s|%s|%s|%s|%s|%s\\n" "$0 $*" "${UV_CACHE_DIR:-}" "${npm_config_store_dir:-}" "${GOCACHE:-}" "${GOLANGCI_LINT_CACHE:-}" "${CARGO_TARGET_DIR:-}" "${ZIG_LOCAL_CACHE_DIR:-}" >> "$CALLS"')
         env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", CALLS=str(base / "calls"),
                    UV_CACHE_DIR=str(base / "shared"), npm_config_store_dir=str(base / "shared"),
                    GOCACHE=str(base / "shared"), GOLANGCI_LINT_CACHE=str(base / "shared"),
-                   CARGO_TARGET_DIR=str(base / "shared"))
+                   CARGO_TARGET_DIR=str(base / "shared"), ZIG_LOCAL_CACHE_DIR=str(base / "shared"))
         yield root, env, base
 
 
@@ -84,7 +85,7 @@ class MakefileOperations(unittest.TestCase):
                         self.assertNotIn(file_url, calls)
 
     def test_operational_targets_propagate_tool_failure(self):
-        for language in CACHES:
+        for language in (name for name in CACHES if name != "ziglang"):
             with self.subTest(language=language), fixture(language) as (root, env, base):
                 env["DATABASE_URL"] = "fixture-url"
                 for tool in ("uv", "corepack", "clojure"):
@@ -163,13 +164,22 @@ if [ "$1" = build ]; then
     printf '#!/bin/sh\\nprintf installed-cli\\n' > "$CARGO_TARGET_DIR/release/rustlang"
 fi
 ''')
+            fake_tool(base / "tools", "zig", '''
+if [ "${FAIL_GATE:-}" = 1 ] && [ "$*" = 'build check' ]; then exit 19; fi
+printf '%s\\n' "$*" >> "$CALLS"
+case "$*" in
+  'build -Doptimize=ReleaseSafe '*)
+    mkdir -p zig-out/bin
+    printf '#!/bin/sh\\nprintf installed-cli\\n' > zig-out/bin/ziglang ;;
+esac
+''')
             fake_tool(base / "tools", "gofmt", "exit 0")
             fake_tool(base / "tools", "tagref", "exit 0")
             fake_tool(root / ".tools/bin", "golangci-lint", "exit 0")
             yield root, env, base
 
     def test_cli_install_and_uninstall_destinations(self):
-        for language, mode in ((lang, mode) for lang in ("golang", "rustlang") for mode in ("default", "prefix", "bindir")):
+        for language, mode in ((lang, mode) for lang in ("golang", "rustlang", "ziglang") for mode in ("default", "prefix", "bindir")):
             with self.subTest(language=language, mode=mode), self.cli_installation(language) as (root, env, base):
                 arguments = []
                 destination = Path(env["HOME"]) / ".local/bin"
@@ -201,7 +211,7 @@ fi
                     self.assertTrue(any(line.split()[0] == target for line in help_result.stdout.splitlines()))
 
     def test_cli_failed_build_gate_preserves_existing_installation(self):
-        for language in ("golang", "rustlang"):
+        for language in ("golang", "rustlang", "ziglang"):
             with self.subTest(language=language), self.cli_installation(language) as (root, env, base):
                 destination = Path(env["HOME"]) / ".local/bin" / language
                 destination.parent.mkdir(parents=True)
@@ -224,11 +234,11 @@ class MakefileCaches(unittest.TestCase):
                                  "Re-inclusion patterns require checking cache exclusion precedence")
 
     def test_commands_use_project_caches_even_with_external_environment(self):
-        for language, field, path in (("python", 1, ".cache/uv"), ("typescript", 2, ".cache/pnpm/store"), ("golang", 3, ".cache/go-build"), ("rustlang", 5, "target")):
+        for language, field, path in (("python", 1, ".cache/uv"), ("typescript", 2, ".cache/pnpm/store"), ("golang", 3, ".cache/go-build"), ("rustlang", 5, "target"), ("ziglang", 6, ".zig-cache")):
             with self.subTest(language=language), fixture(language) as (root, env, base):
                 result = make(root, env, "test-unit")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                fields = (base / "calls").read_text().strip().rsplit("|", 5)
+                fields = (base / "calls").read_text().strip().rsplit("|", 6)
                 if language == "typescript":
                     self.assertIn(f'--store-dir {(root / path).resolve()}', fields[0])
                 else:
