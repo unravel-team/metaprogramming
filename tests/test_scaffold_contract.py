@@ -274,7 +274,10 @@ func TestLLMExcluded(t *testing.T) { t.Fatal("LLM escaped") }
             "golang": (".air.toml", "go.sum", "Dockerfile", "fly.toml"),
             "clojure": ("deps.edn", "build.clj", "Dockerfile", "fly.toml"),
             "rustlang": ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs", ".env.example", "Dockerfile", "fly.toml", "tagref.yml", "README.md"),
-            "ziglang": ("build.zig", "build.zig.zon", "VERSION", "src/main.zig", "scripts/release.sh", "README.md", "AGENTS.md"),
+            "ziglang": (
+                "build.zig", "build.zig.zon", "VERSION", "src/main.zig", "scripts/release.sh",
+                "README.md", "AGENTS.md", "docs/cli-principles.md",
+            ),
         }
         for language in LANGUAGES:
             with self.subTest(language=language):

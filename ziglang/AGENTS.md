@@ -2,6 +2,7 @@
 
 This folder is a standalone, dependency-free CLI starting point.
 Read README.md before changing the workflow.
+Read [Zig CLI principles](docs/cli-principles.md) for the target behavior of a finished tool.
 
 - Use Zig 0.17.0 and its standard library. Do not install tools from normal targets.
 - Keep setup in `init`. The dependency-free default needs no environment file or configuration.
