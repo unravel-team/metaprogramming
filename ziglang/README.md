@@ -5,6 +5,7 @@ Install Zig 0.17.0, Git, Make, and Bash on the host.
 There are no third-party dependencies, environment files, or setup downloads.
 The scaffold uses Zig 0.17's `std.process.Init` and `std.Io` APIs.
 Older Zig versions are not supported.
+See [Zig CLI principles](docs/cli-principles.md) for the target behavior of a finished tool.
 
 ```sh
 make doctor
