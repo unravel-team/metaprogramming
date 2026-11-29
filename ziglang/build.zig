@@ -46,6 +46,12 @@ pub fn build(b: *std.Build) void {
     invalid_check.expectStdErrMatch("Usage: ziglang");
     tests.dependOn(&invalid_check.step);
 
+    const append_check = b.addSystemCommand(&.{"bash"});
+    append_check.addFileArg(b.path("scripts/test-append.sh"));
+    append_check.addArtifactArg(exe);
+    append_check.addArg(version);
+    tests.dependOn(&append_check.step);
+
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
     b.step("run", "Run the CLI; pass arguments after --").dependOn(&run.step);

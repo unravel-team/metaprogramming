@@ -26,13 +26,13 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const command = parse(args[1..]) catch {
         var buffer: [1024]u8 = undefined;
-        var stderr = std.Io.File.Writer.init(.stderr(), init.io, &buffer);
+        var stderr = std.Io.File.Writer.initStreaming(.stderr(), init.io, &buffer);
         try stderr.interface.writeAll("Invalid arguments.\n" ++ help);
         try stderr.interface.flush();
         std.process.exit(2);
     };
     var buffer: [1024]u8 = undefined;
-    var stdout = std.Io.File.Writer.init(.stdout(), init.io, &buffer);
+    var stdout = std.Io.File.Writer.initStreaming(.stdout(), init.io, &buffer);
     try stdout.interface.writeAll(switch (command) {
         .help => help,
         .version => version ++ "\n",
