@@ -40,7 +40,7 @@ If you show update notices, look up releases at most once every 24 hours. Cache 
 
 List every command in the top-level help. Give each command `--help`. Keep help, version, and skill commands available without configuration, a store, or a network.
 
-If a command offers `--json`, print one JSON object with a status field and a fixed field order. Send errors to stderr. Use stable exit codes so scripts can tell types of failure apart.
+If a command offers `--json`, print one JSON object with a status field and a fixed field order. Send errors to stderr. Use `std.Io.File.Writer.initStreaming` for stdout and stderr so redirected output respects the caller’s file position. Use stable exit codes so scripts can tell types of failure apart.
 
 Start with defaults that work for a new user. Detect what you can from the environment. Add configuration only for a real need. Use environment variables named `<TOOL>_*`. Never print a connection value, password file, or key.
 
