@@ -38,7 +38,7 @@ stage="dist/release"
 rm -rf -- "$stage"
 mkdir -p "$stage"
 cp -R src tests "$stage/"
-cp Cargo.toml Cargo.lock VERSION README.md rust-toolchain.toml "$stage/"
+cp Cargo.toml Cargo.lock VERSION LICENSE README.md rust-toolchain.toml "$stage/"
 awk -v version="$version" '
     !done && /^version = / { print "version = \"" version "\""; done=1; next }
     { print }

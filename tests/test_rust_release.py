@@ -84,6 +84,7 @@ class RustPublication(unittest.TestCase):
                           str(stage / "Cargo.toml"), "--allow-dirty"], root, env=actual_env)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             packaged_manifest = root / "target/package/contract-fixture-only-0.1.1/Cargo.toml"
+            self.assertEqual(packaged_manifest.with_name("LICENSE").read_bytes(), (root / "LICENSE").read_bytes())
             result = run(["cargo", "run", "--quiet", "--locked", "--manifest-path",
                           str(packaged_manifest), "--", "--version"], root, env=actual_env)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
