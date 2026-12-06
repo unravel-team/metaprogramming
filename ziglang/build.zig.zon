@@ -4,5 +4,5 @@
     .version = "0.1.0", // Development package metadata; VERSION owns release major.minor.
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},
-    .paths = .{ "build.zig", "build.zig.zon", "VERSION", "src", "Makefile", "scripts", "README.md", "LICENSE", "AGENTS.md", ".gitignore" },
+    .paths = .{ "build.zig", "build.zig.zon", "VERSION", "src", "Makefile", "scripts", "docs", "README.md", "LICENSE", "AGENTS.md", ".gitignore" },
 }
