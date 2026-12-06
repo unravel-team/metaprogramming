@@ -143,7 +143,9 @@ make uninstall BINDIR="$HOME/tools/bin"
 `BINDIR` takes precedence over `PREFIX`.
 When you rename the CLI, rename the build path and both targets together.
 This scaffold ships no agent skill.
-If you add one, follow the parent repository's bundled-skill convention.
+If you add one, embed its files in the binary so it works without a checkout.
+List `skill setup`, `skill remove`, and `skill show` in `--help`.
+Setup copies the files into the Claude and Pi skill directories. Remove deletes only managed copies. Show prints the bundled `SKILL.md`.
 
 Make forces `CARGO_TARGET_DIR` to the project `target/` directory.
 `make clean-cache` removes only that compilation cache and refuses a symlinked deletion path.
