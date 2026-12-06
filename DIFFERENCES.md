@@ -156,8 +156,10 @@ Uninstall removes only that executable and does not build.
 
 Python has no `[project.scripts]` entry point. Its README documents optional targets
 for CLI projects instead of adding unusable targets to the web template.
-After adding an entry point, install with `UV_TOOL_BIN_DIR="$(BINDIR)" uv tool install --force .`
-after `build`. Uninstall with `uv tool uninstall <package-name>` using the same environment.
+After adding an entry point, install the versioned wheel from `dist/`, not the source tree.
+The [Python README](python/README.md) gives the `install: build` recipe using
+`UV_TOOL_BIN_DIR="$(BINDIR)" uv tool install --force "dist/your_package_name-$$version-py3-none-any.whl"`.
+Uninstall with `uv tool uninstall <package-name>` using the same environment.
 TypeScript and Clojure retain their existing app/library workflows.
 
 If a CLI ships an agent skill, it bundles the skill without requiring a checkout.
