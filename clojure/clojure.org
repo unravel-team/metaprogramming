@@ -462,6 +462,7 @@ poly: ## Run Polylith only in a workspace containing workspace.edn
   [_]
   (clean nil)
   (b/copy-dir {:src-dirs ["src" "app" "resources"], :target-dir class-dir})
+  (io/copy (io/file "LICENSE") (io/file class-dir "LICENSE"))
   (let [resource (io/file class-dir "metaprogramming/version.txt")]
     (io/make-parents resource)
     (spit resource (str (read-version) "\n")))

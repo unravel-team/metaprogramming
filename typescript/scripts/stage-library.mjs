@@ -8,6 +8,7 @@ const libraryPackage = {
   name: sourcePackage.name,
   version: buildVersion(),
   description: sourcePackage.description,
+  license: sourcePackage.license,
   type: "module",
   main: "./index.js",
   types: "./index.d.ts",
@@ -28,4 +29,5 @@ writeFileSync(
   resolve(distDirectory, "package.json"),
   `${JSON.stringify(libraryPackage, null, 2)}\n`,
 );
+copyFileSync(resolve("LICENSE"), resolve(distDirectory, "LICENSE"));
 copyFileSync(resolve("README.library.md"), resolve(distDirectory, "README.md"));

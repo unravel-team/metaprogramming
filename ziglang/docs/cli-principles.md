@@ -62,7 +62,7 @@ Choose the default scope based on how people use the tool. For a tool that serve
 
 Write the README for users. Explain what the tool does, how to install it, and how to try it. If the tool supports agent setup, team use, or updates, show those steps too. For longer build, release, and layout details, use `docs/install.md`, `docs/release.md`, and `docs/layout.md`. Use plain English.
 
-Choose a license for the project. Include the copyright notice and the license texts for bundled code. Read the diff before you commit. Never commit client names or client paths.
+Keep the project’s [MIT license](../LICENSE) with its copyright notice. Include the license texts for bundled code. Read the diff before you commit. Never commit client names or client paths.
 
 Write `feat` and `fix` subjects as release notes for users. Use `fix` for a bug in a published release. If you correct unreleased work, fold the correction into the original change or use a type such as `refactor` or `test`.
 
